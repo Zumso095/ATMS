@@ -37,6 +37,7 @@ public class LomCharacterSystem : ModuleRules
 		{
             "Slate",
             "SlateCore",
+            "Niagara",
             "GameplayMessageRuntime",
             "DeveloperSettings",
             "RenderCore"
