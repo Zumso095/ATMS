@@ -56,7 +56,7 @@ void ULomLockImpactComponent::BeginPlay()
 	}
 	if (ImpactSparks.IsNull())
 	{
-		ImpactSparks = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/Jelly/Items/Base/Door/Locks_etc/Zamok/NS_LockImpactSparks.NS_LockImpactSparks")));
+		ImpactSparks = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/Jelly/Items/Base/Door/Locks_etc/Zamok/NS_LockImpactAmber.NS_LockImpactAmber")));
 	}
 	if (!BodyMesh || !ShackleMesh || GetNetMode() == NM_DedicatedServer)
 	{
