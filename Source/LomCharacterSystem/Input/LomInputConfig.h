@@ -19,11 +19,14 @@ struct FLomInputAction
 
 	UPROPERTY(EditAnywhere)
 	UInputAction* InputAction = nullptr;
+
+	UPROPERTY(EditAnywhere)
+	FText DisplayText;
 };
 /**
  * 
  */
-UCLASS()
+UCLASS(BlueprintType)
 class LOMCHARACTERSYSTEM_API ULomInputConfig : public UDataAsset
 {
 	GENERATED_BODY()
@@ -31,5 +34,8 @@ class LOMCHARACTERSYSTEM_API ULomInputConfig : public UDataAsset
 public:
 	UPROPERTY(EditAnywhere)
 	TArray<FLomInputAction> InputActions;
+
+	UFUNCTION(BlueprintCallable)
+	TMap<UInputAction*, FText> GetActionForInputTag(FGameplayTag InputTag);
 	
 };

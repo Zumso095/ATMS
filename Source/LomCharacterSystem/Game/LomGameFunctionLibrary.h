@@ -38,4 +38,7 @@ public:
 	UFUNCTION(BlueprintPure)
 	static bool isInEditor();
 
+	UFUNCTION(BlueprintCallable)
+	static FGameplayTagContainer GetAbilityInputTag(UAbilitySystemComponent* AbilitySystemComponent, UObject*SourceObject, FGameplayTag InputTagRoot);
+
 };
