@@ -19,6 +19,7 @@
 | [Systems/Quests.md](Systems/Quests.md) | Квесты миссии: главные и побочные, MissionComponent, точка сдачи, MVVM UI |
 | [Systems/Tutorial.md](Systems/Tutorial.md) | Обучение на A_MiniTutorial: шаги, триггеры, сообщения |
 | [Systems/Player.md](Systems/Player.md) | Скины игроков, имя, HUD-полосы, укрытие BP_Shelter |
+| [Systems/Animation.md](Systems/Animation.md) | AnimBP пришельца, слои анимаций гаджетов, присед через CrouchLocomotion |
 
 ## Как добавлять заметку
 
