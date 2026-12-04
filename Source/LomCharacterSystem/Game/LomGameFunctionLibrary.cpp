@@ -3,6 +3,8 @@
 
 #include "Game/LomGameFunctionLibrary.h"
 #include "Game/LomGameMode.h"
+#include "AbilitySystemComponent.h"
+#include "GameplayAbilitySpec.h"
 #include "Game/GameDifficultySystem/LomGameDifficultyComponent.h"
 
 float ULomGameFunctionLibrary::GetGameDifficultyCoefficient(const UObject* WorldContextObject, float Level)
@@ -54,4 +56,33 @@ bool ULomGameFunctionLibrary::isInEditor()
 	return false;
 #endif
 
+}
+
+FGameplayTagContainer ULomGameFunctionLibrary::GetAbilityInputTag(UAbilitySystemComponent* AbilitySystemComponent, UObject* SourceObject, FGameplayTag InputTagRoot)
+{
+	FGameplayTagContainer Result;
+
+	if (!IsValid(AbilitySystemComponent) || !InputTagRoot.IsValid()) return Result;
+
+	FScopedAbilityListLock AbilityListLock(*AbilitySystemComponent);
+	for (const FGameplayAbilitySpec& Spec : AbilitySystemComponent->GetActivatableAbilities())
+	{
+		if (Spec.PendingRemove) continue;
+
+		if (!IsValid(Spec.SourceObject.Get())) continue;
+		auto SObject = Spec.SourceObject.Get();
+
+		if (SObject != SourceObject) continue;
+
+		const FGameplayTagContainer& SpecTags = Spec.GetDynamicSpecSourceTags();
+
+		for (const FGameplayTag& Tag : SpecTags)
+		{
+			if (Tag.MatchesTag(InputTagRoot))
+			{
+				Result.AddTag(Tag);
+			}
+		}
+	}
+	return Result;
 }

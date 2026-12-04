@@ -1,0 +1,56 @@
+# Квесты миссии
+
+Система написана с нуля. Старые ассеты (`/Jelly/B_QuestManager`, `Items/ST_J_Quests`, `UI/W_QuestItem`, `W_QuestBox`, `UI/ServerList/WBP_Quest(s)`) — **устаревшие, не использовать**.
+
+## Правила (дизайн)
+
+- На миссию: 1 случайный главный квест + `SideQuestCount` побочных (сейчас 1) из белого списка главного.
+- Квесты уровня общие для команды, считаются на сервере, не сохраняются.
+- Достижения (не сделаны): на игрока, SaveGame, засчитываются всем.
+- Всё настраивается в Data Assets.
+
+## Ключевые ассеты (`/Jelly/Quests`)
+
+| Ассет | Роль |
+|---|---|
+| `B_J_QuestDef` (PrimaryDataAsset) | База квеста: `QuestTag`, `DisplayName`, `Description`, `Icon`, `RewardCurrency`, `bHideCount`, `ListenChannel`; функции `BuildRequirements`, `ApplyMessage`, `IsComplete` |
+| `B_J_MainQuestDef` / `B_J_SideQuestDef` | Главный (с `AllowedSideQuests[]`) / побочный |
+| Подклассы `B_J_QuestDef_*` | Логика конкретного типа (см. таблицу ниже) |
+| `Data/DA_J_MissionConfig` | Список главных квестов, `SideQuestCount` |
+| `B_J_MissionComponent` | GameStateComponent: реплицируемый `QuestStates` (RepNotify), обработка сообщений, старт миссии |
+| `B_J_MissionStarter` | Актор на уровне: на сервере запускает миссию, на клиентах добавляет UI квестов |
+| `B_J_SabotageTarget`, `B_J_SaboatgeUseItem` | Объект саботажа и предмет для него |
+| Структуры | `ST_J_QuestReq {Key, Label, Required, Current, TargetActor}`, `ST_J_QuestState {Definition, bIsMain, Requirements, bCompleted}`, `ST_J_QuestMessage {Instigator, Target, Tags, Amount}`, `ST_J_QuestPoolEntry {Tag, Label, CountMin, CountMax}` |
+| UI (MVVM) | `W_J_QuestPanel` + `VM_J_QuestPanel`, `W_J_QuestEntry` + `VM_J_QuestEntry` |
+
+`B_J_MissionComponent` добавляется в `GameStateAllien` через GameFeature-действие AddComponents в `/Jelly/Jelly`.
+
+## Как работает
+
+1. `StartMission` выбирает главный квест и побочные, вызывает у каждого `BuildRequirements` → массив требований → `QuestStates`.
+2. Игровые системы шлют Gameplay Messages на каналы `Jelly.Message.Quest.*` (`ItemDelivered`, `DNADelivered`, `ObjectScanned`, `Sabotaged`).
+3. Компонент на сервере вызывает `ApplyMessage` каждого квеста: требование засчитывается, если тег `Key` есть в `Msg.Tags` (или `Key` == канал); если у требования задан `TargetActor`, засчитывается только этот актор. Отрицательные значения разрешены (предмет забрали из точки сдачи).
+4. `OnRep_QuestStates` → broadcast `Jelly.Message.Quest.StateChanged` → UI обновляется.
+
+Точка сдачи — `/Jelly/Items/BP_J_Target`: при сдаче сообщает о предмете и его DNA и **уничтожает предмет**.
+
+## Типы квестов
+
+| Тип | Класс | Суть |
+|---|---|---|
+| Главный DNA | `B_J_QuestDef_MainDNA` | Сдать квоту DNA, ~60% одного главного типа |
+| Главный «Кража» | `B_J_QuestDef_MainSteal` | Сдать конкретные предметы со всего уровня. Уникальность по `ItemName`, минимальное расстояние между целями `MinDistance` (1500 см). Засчитывается любой предмет с тем же `ItemName` |
+| Главный «Саботаж» | `B_J_QuestDef_MainSabotage` | Сломать объекты `B_J_SabotageTarget`: принести нужный предмет в зону и нажать E. Одна строка на тип объекта (`SabotageTag`). Лишние цели и предметы удаляются с уровня при старте |
+| Побочный DNA | `B_J_QuestDef_SideDNA` | X DNA 1–3 случайных типов |
+| Побочный «Категория» | `B_J_QuestDef_SideItemCategory` | X предметов категории `Jelly.Items.Category.*` |
+| Побочный «Один предмет» | `B_J_QuestDef_SideOneItem` | Конкретный ценный предмет |
+| Побочный «Сбор данных» | `B_J_QuestDef_SideScan` | Просканировать предметы из пула `Entries` |
+
+Не сделано: фото (камера), достижения, условия провала.
+
+## Подводные камни
+
+- Новые квестовые DA — это Data Assets, созданные в сессии: перезапусти редактор перед сетевым PIE.
+- Для отдельной строки саботажа нужен свой тег на тип объекта (например `Jelly.Quest.Req.Sabotage.Generator`); одинаковый тег — строки сливаются.
+- Квест «Кража» опирается на `B_J_SpecificData.ItemName` — у каждого ID он должен быть осмысленным (не `BaseName`), иначе все предметы считаются одним.
+- Отладка с клиента: `ServerCheat ke * DebugAddDNA`.
