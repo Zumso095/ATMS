@@ -12,7 +12,7 @@
 | [Architecture.md](Architecture.md) | Кто за что отвечает: GameMode, PlayerController, PlayerState, персонаж, GAS, UI-слои, смерть и возрождение |
 | [Conventions.md](Conventions.md) | Соглашения команды: Blueprint vs C++, merge `.uasset`, сетевые подводные камни |
 | [MCP.md](MCP.md) | Как ИИ подключается к редактору через Unreal MCP и чего MCP не умеет |
-| [Systems/Telekinesis.md](Systems/Telekinesis.md) | Телекинез по сети (SmoothSync, владение предметом, бросок, двери) |
+| [Systems/Telekinesis.md](Systems/Telekinesis.md) | Телекинез по сети (SmoothSync, владение предметом, бросок, двери, aim assist для мелких предметов) |
 | [Systems/Items.md](Systems/Items.md) | Физические предметы: B_Pickupable, физика из ItemDefinition, толкание, стояние на предмете, тележка |
 | [Systems/Inventory.md](Systems/Inventory.md) | Инвентарь на GAS: подбор, выбрасывание, tag stacks, делегаты для UI |
 | [Systems/DNA.md](Systems/DNA.md) | Типы DNA, генерация по DA_J_DNAConfig, сканер, новый DNA-пылесос |
@@ -20,6 +20,7 @@
 | [Systems/Tutorial.md](Systems/Tutorial.md) | Обучение на A_MiniTutorial: шаги, триггеры, сообщения |
 | [Systems/Player.md](Systems/Player.md) | Скины игроков, имя, HUD-полосы, укрытие BP_Shelter |
 | [Systems/Animation.md](Systems/Animation.md) | AnimBP пришельца, слои анимаций гаджетов, присед через CrouchLocomotion |
+| [Systems/Thermal.md](Systems/Thermal.md) | Гаджет-тепловизор: подсветка целей через Custom Depth, пост-процесс M_PP_Thermal, уровни и радиус, конфликт с обводкой |
 | [Systems/Revive.md](Systems/Revive.md) | Воскрешение товарища: BPC_J_Revive, анимация на коленях, блокировка через GE, голова в 1-м лице |
 
 ## Как добавлять заметку
