@@ -21,6 +21,8 @@
 - **`CrouchLocomotion`** имеет входы `CrouchDirection` и `CrouchSpeed`. В `ABP_UnarmedAlien` узел слоя стоит один раз в корне AnimGraph → Save Cached Pose `CrouchLoco`. Состояния `Idle` и `Walk / Run` берут его через Use Cached Pose в True-вход Blend Poses by bool по `IsCrouched`.
 - **Blendspace приседа.** Без гаджета играет `BS_Crouch_Unarmed`. С гаджетом играет `CrouchBlendSpace` из класса гаджета, по умолчанию тоже `BS_Crouch_Unarmed`. Blendspace в слое стоит в sync group `Locomotion`, как и обычная локомоция.
 - **Новый гаджет.** Создать дочерний AnimBP от `ABP_GadgetLayersBase`, задать `HoldPose` (и при желании `CrouchBlendSpace`) и подключить его в EII гаджета. Графы рисовать не нужно.
+- **Слоты монтажей.** `uperbody` (верх тела от `spine_01`: Catch, Flash и т. п.), `Arm_R` (правая рука от `upperarm_r`, Mesh Space: скан), `DefaultSlot` (всё тело, стоит последним перед RigidBody: воскрешение). Порядок в AnimGraph: `uperbody` → `Arm_R` → `DefaultSlot` → RigidBody/ModifyBone → Output.
+- **RigidBody-колебания.** Сила (`RiggidBodyAlpha`) считается в `UpdateRigidBodyAlpha` для чужих персонажей (у своего 0) как произведение множителей: `GadgetRigidBodyAlpha` (есть предмет в руках), `CrouchRigidBodyAlpha` (присед), `Lerp(1, ReviveRigidBodyAlpha, вес DefaultSlot)`. Все переменные в категории `RigidBody`.
 - **Наклон камеры.** После слоёв `ABP_UnarmedAlien` поворачивает `spine_03…05`, шею и голову на долю наклона камеры (`UpdateAimPitch`, вес `HandsAimBlend`). `HandsAim` = «в руках есть экипированный предмет».
 
 ## Подводные камни

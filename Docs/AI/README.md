@@ -20,6 +20,7 @@
 | [Systems/Tutorial.md](Systems/Tutorial.md) | Обучение на A_MiniTutorial: шаги, триггеры, сообщения |
 | [Systems/Player.md](Systems/Player.md) | Скины игроков, имя, HUD-полосы, укрытие BP_Shelter |
 | [Systems/Animation.md](Systems/Animation.md) | AnimBP пришельца, слои анимаций гаджетов, присед через CrouchLocomotion |
+| [Systems/Revive.md](Systems/Revive.md) | Воскрешение товарища: BPC_J_Revive, анимация на коленях, блокировка через GE, голова в 1-м лице |
 
 ## Как добавлять заметку
 

@@ -31,6 +31,7 @@ GA_J_Resapawn → BPC_J_Revive.BeginRevive / EndRevive
       → broadcast Jelly.Message.Player.Respawned
 ```
 
+- Подробности воскрешения (анимация, блокировка управления, голова в 1-м лице, время) — в [Systems/Revive.md](Systems/Revive.md).
 - Прогресс возрождения: сервер ставит реплицируемые `ReviveStartTime` / `bIsReviving`. Виджет `W_RespawnUI` сам анимирует полосу в Tick по `GetServerWorldTimeSeconds`, поэтому полоса плавная на всех клиентах.
 - Счётчики смертей и воскрешений (декабрь 2026): `AllienPlayerState.PlayerRunDeaths` / `PlayerRunRevives` (int, Replicated), увеличиваются функциями `AddDeath` / `AddRevive`. Считает только менеджер, на сервере, последним шагом ветки `HasAuthority`: `HandlePlayerDied` → `RecordDeath(PlayerState умершего)`, `HandlePlayerRespawned` → `RecordRevive(Reviver)` (Actor → Pawn → PlayerState). Отладочный респаун наблюдателя (`RespawnFromSpectatorServer`) передаёт пустой `Reviver`, поэтому воскрешением не считается. Между забегами не сбрасываются, как и остальные `PlayerRun*`. Не считай смерти/воскрешения в персонаже — менеджер единственная точка входа.
 - Другие системы (туториал, ИИ) подписываются на `Jelly.Message.Player.*`, а не на персонажа напрямую.
