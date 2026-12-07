@@ -23,6 +23,7 @@
 | [Systems/Animation.md](Systems/Animation.md) | AnimBP пришельца, слои анимаций гаджетов, присед через CrouchLocomotion |
 | [Systems/Thermal.md](Systems/Thermal.md) | Гаджет-тепловизор: подсветка целей через Custom Depth, пост-процесс M_PP_Thermal, уровни и радиус, конфликт с обводкой |
 | [Systems/Revive.md](Systems/Revive.md) | Воскрешение товарища: BPC_J_Revive, анимация на коленях, блокировка через GE, голова в 1-м лице |
+| [Systems/Cheats.md](Systems/Cheats.md) | Консоль читов (F10) для контент-мейкеров: команды, сервер/клиент, подсказки, история, список предметов в DA_CheatItems, ограничения ссылок между плагинами |
 
 ## Как вести базу
 
