@@ -24,6 +24,12 @@
 - ↑/↓: листают подсказку, если она показана, иначе историю.
 - Tab: подставляет вариант из подсказки в поле ввода.
 
+**Режим ввода.** Пока консоль открыта, игра не получает клавиши и мышь.
+- При открытии `BPC_Cheats.SetConsoleOpen` и `W_CheatConsole.DoFocus` ставят `SetInputModeUIOnly`.
+- При закрытии ставится `SetInputMode_GameOnly`.
+- В обоих случаях включён `bFlushInput`: он сбрасывает клавиши, которые игра считает зажатыми.
+- Не возвращай `SetInputModeGameAndUI`. В этом режиме нажатие уходит в игру, а отпускание может забрать виджет. Клавиша «залипает», и, например, камера `fly` летит бесконечно.
+
 `Exec` делит строку по `;` и для каждой части вызывает `RunCommand`.
 
 **Где выполняется команда.** `RunCommand` смотрит имя команды:
@@ -47,11 +53,17 @@
 - Повторы нумеруются: `Book`, `Book#2`, `Book#3` (`BuildDisplayNames`). Номер зависит от порядка в списке.
 - Сравнение без пробелов и регистра (`ItemKey`).
 
-**Подсказка.** Срабатывает по событию изменения текста в `Input`, функция `UpdateHint`. Работает для `item `, `enemy ` (hunter), `dna ` (типы) и `move ` (hunter на уровне, ближайший первым, с расстоянием). Строки с `;` не подсказываются. Enter выполняет команду с выбранным вариантом.
+**Подсказка.** Срабатывает по событию изменения текста в `Input`, функция `UpdateHint`. Работает для `item `, `enemy ` (hunter), `dna ` (типы), `move ` (hunter на уровне, ближайший первым, с расстоянием) и `quest ` (ключи квестов с названием и пометкой DONE).
+
+**Квесты.** `BuildQuestList` строит ключи по `B_J_MissionComponent.QuestStates` на GameState:
+- `main` для главного квеста, `side1`, `side2`… для побочных по порядку;
+- затем `side` (все побочные) и `all` (все квесты).
+
+`QuestCmd` разбирает аргумент: `all` → `CompleteAllQuests`, `side` → `CompleteSideQuests`, иначе ключ или номер → `QuestIndexOf` → `CompleteQuest`. Список квестов реплицируется, поэтому подсказка работает и у клиента. Строки с `;` не подсказываются. Enter выполняет команду с выбранным вариантом.
 
 ## Команды (на 2026-12-07)
 
-`help`, `ui 0/1`, `fov`, `fly [0/1]`, `speed`, `logs 0/1`, `items`, `item <name>`, `immortal 0/1`, `ammo <n>`, `tp`, `dna <human|mammal|bird|plant|unknown|all> <n>`, `quests`, `quest <n>/all`, `slomo [x]`, `freeze 0/1`, `smooth <n>`, `dof <cm> [fstop]` / `dof 0`, `exposure <bias>/off`, `mark <n>`, `goto <n>`, `names 0/1`, `hands 0/1`, `enemies`, `enemy [hunter]`, `move [hunterN]`, `ai 0/1`, `music 0/1`, `gfx cinematic/epic`.
+`help`, `ui 0/1`, `fov`, `fly [0/1]`, `speed`, `logs 0/1`, `items`, `item <name>`, `immortal 0/1`, `ammo <n>`, `tp`, `dna <human|mammal|bird|plant|unknown|all> <n>`, `quests`, `quest main/side1..3/side/all/<n>`, `slomo [x]`, `freeze 0/1`, `smooth <n>`, `dof <cm> [fstop]` / `dof 0`, `exposure <bias>/off`, `mark <n>`, `goto <n>`, `names 0/1`, `hands 0/1`, `enemies`, `enemy [hunter]`, `move [hunterN]`, `ai 0/1`, `music 0/1`, `gfx cinematic/epic`.
 
 ## Как добавить предметы в список спавна
 
@@ -66,6 +78,7 @@
 - **Предмет не попадёт в сборку, если на него никто не ссылается.** В сборку идут карты из `MapsToCook` и то, на что они ссылаются. Предметы, которых нет на картах, попадают в билд только через ссылки из `DA_CheatItems`, а сам он — через `DirectoriesToAlwaysCook`.
 - **Значение по умолчанию у компонента не равно значению на контроллере.** Если менять значение по умолчанию у `BPC_Cheats`, компонент `Cheats` на `Allien_PlayerController` может хранить своё старое значение. Данные держи в отдельном ассете (DA), а не в переменных компонента.
 - **Hunter после переноса висит в воздухе.** Персонаж без контроллера, например расставленный на уровне hunter без ИИ, не обрабатывает падение на сервере. При переносе включается `bRunPhysicsWithNoController` и режим `MOVE_Falling`, как в `tp`.
+- **FOV задаёт не камера, а модификатор.** `BP_JellyCameraManager` на старте добавляет `BP_FOVModifier`, и тот каждый кадр ставит свой `FOV` (значение из настроек игры). Поэтому `fov` пишет в `BP_FOVModifier.FOV` (`SetCheatFov`), а `fov` без числа возвращает значение из `LomGameUserSettings`. Менять FOV у `CameraComponent` бесполезно.
 - **Капсула hunter: половина высоты 100 см.** Ставить его нужно на точку пола плюс половину высоты капсулы с запасом, иначе он проваливается.
 
 ## Как проверить
