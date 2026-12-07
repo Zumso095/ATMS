@@ -13,3 +13,4 @@
 | 2026-12-06 | Claude Code (Opus 5.5) | Читы для контент-мейкеров: BPC_Cheats + консоль F10, immortal (C++), tp, dna по типам, квесты | 226 | 484 | 433 916 | 45 420 432 | 204 781 | 46 059 613 |
 | 2026-12-07 | Claude Code (Opus 5.5) | Читы: help/лог консоли, сохранение истории, подсказки item/enemy/dna/move, перемещение hunter, все предметы ItemsS через DA_CheatItems (ограничения ссылок плагинов), Book#2 | 195 | 446 | 326 168 | 38 729 213 | 163 610 | 39 219 437 |
 | 2026-12-07 | Claude Code (Opus 5.5) | Читы, проверка: tp (MOVE_None → MOVE_Falling), ввод консоли UI-only без залипания клавиш, quest main/sideN/side + подсказка, fov через BP_FOVModifier | 94 | 218 | 132 528 | 12 442 326 | 64 244 | 12 639 316 |
+| 2026-12-07 | Claude Code (Opus 5.5) | Где +40 к цене при расчёте DNA (PriceModifier в B_J_DNAConfig, GetModifiedPrice в B_Pickupable), расход токенов | 11 | 28 | 33 034 | 853 265 | 3 800 | 890 127 |
