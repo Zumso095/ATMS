@@ -4,8 +4,21 @@
 #include "AbilitySystem/Attribute/HealthAttributeSet.h"
 #include "Net/UnrealNetwork.h"
 #include "GameplayEffectExtension.h"
+#include "AbilitySystemComponent.h"
+#include "GameplayTagContainer.h"
 
 class FLifetimeProperty;
+
+namespace
+{
+	// Cheat for trailer recording: while the owner has this tag, health can't go down.
+	bool IsImmortal(const UAttributeSet* Set)
+	{
+		static const FGameplayTag ImmortalTag = FGameplayTag::RequestGameplayTag(FName("Jelly.Cheats.Immortal"), false);
+		const UAbilitySystemComponent* ASC = Set ? Set->GetOwningAbilitySystemComponent() : nullptr;
+		return ImmortalTag.IsValid() && ASC && ASC->HasMatchingGameplayTag(ImmortalTag);
+	}
+}
 
 void UHealthAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data)
 {
@@ -35,6 +48,12 @@ void UHealthAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCall
 bool UHealthAttributeSet::PreGameplayEffectExecute(FGameplayEffectModCallbackData& Data)
 {
 	healthBeforeChange = GetHealth();
+
+	// Immortal cheat: drop any instant/periodic damage (shotgun, traps, falls...).
+	if (Data.EvaluatedData.Attribute == GetHealthAttribute() && Data.EvaluatedData.Magnitude < 0.0f && IsImmortal(this))
+	{
+		return false;
+	}
 
 	//const FGameplayEffectContextHandle& effectContextHandle = Data.EffectSpec.GetEffectContext();
 
@@ -83,6 +102,11 @@ void UHealthAttributeSet::PreAttributeChange(
 	if (Attribute == GetHealthAttribute())
 	{
 		NewValue = FMath::Clamp(NewValue, 0.0f, FMath::Max(0.0f, GetHealthMax()));
+		// Immortal cheat: also block health loss from duration/infinite modifiers.
+		if (NewValue < GetHealth() && IsImmortal(this))
+		{
+			NewValue = GetHealth();
+		}
 	}
 	else if (Attribute == GetManaAttribute())
 	{

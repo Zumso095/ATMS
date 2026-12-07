@@ -12,6 +12,7 @@
 | [Architecture.md](Architecture.md) | Кто за что отвечает: GameMode, PlayerController, PlayerState, персонаж, GAS, UI-слои, смерть и возрождение |
 | [Conventions.md](Conventions.md) | Соглашения команды: Blueprint vs C++, merge `.uasset`, сетевые подводные камни |
 | [MCP.md](MCP.md) | Как ИИ подключается к редактору через Unreal MCP и чего MCP не умеет |
+| [TokenUsage.md](TokenUsage.md) | Журнал расхода токенов по каждому чату с ИИ (дописывается в конце чата) |
 | [Systems/Telekinesis.md](Systems/Telekinesis.md) | Телекинез по сети (SmoothSync, владение предметом, бросок, двери: владение при толкании, шеколда, aim assist для мелких предметов) |
 | [Systems/Items.md](Systems/Items.md) | Физические предметы: B_Pickupable, физика из ItemDefinition, толкание, стояние на предмете, тележка |
 | [Systems/Inventory.md](Systems/Inventory.md) | Инвентарь на GAS: подбор, выбрасывание, tag stacks, делегаты для UI |
