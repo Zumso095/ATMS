@@ -40,6 +40,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Character Movement (Networking)", meta = (ClampMin = "0", Units = "cm"))
 	float OwnedPushMaxClientError = 150.f;
 
+	/**
+	 * Do not push physics bodies hit from above (the impact surface faces up at least this much, Z of its normal).
+	 * The engine pushes along -ImpactNormal, so landing on an item drove it into the floor and small items tunnelled through.
+	 * Sideways pushing is unchanged. 0 disables.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Character Movement: Physics Interaction", meta = (ClampMin = "0", ClampMax = "1"))
+	float NoPushFromAboveNormalZ = 0.7f;
+
 	virtual void TickCharacterPose(float DeltaTime) override;
 
 	virtual void ApplyImpactPhysicsForces(const FHitResult& Impact, const FVector& ImpactAcceleration, const FVector& ImpactVelocity) override;

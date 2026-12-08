@@ -66,6 +66,16 @@ void ULomCharacterMovementComponent::ApplyImpactPhysicsForces(const FHitResult& 
 		return;
 	}
 
+	// Landing or standing on a physics item: the engine push would point down into the floor.
+	if (NoPushFromAboveNormalZ > 0.f && Impact.bBlockingHit && Impact.ImpactNormal.Z >= NoPushFromAboveNormalZ)
+	{
+		const UPrimitiveComponent* ImpactComponent = Impact.GetComponent();
+		if (ImpactComponent && ImpactComponent->IsSimulatingPhysics(Impact.BoneName))
+		{
+			return;
+		}
+	}
+
 	// Server-simulated actor the client cannot push locally (door): keep the server push, but trust the client position.
 	if (Impact.bBlockingHit && IsRemoteClientOnServer())
 	{
