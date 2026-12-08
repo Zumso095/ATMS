@@ -29,7 +29,7 @@
 
 - После завершённого скана: `item.MarkScanned` (флаг `bScanned`, RepNotify → наложенный материал `OverlAyMatAfterScan`, виден всем), broadcast `Jelly.Message.Action.ItemScanned` (используют квесты и туториал), `ScanCompleteRPC` (полоса прогресса на меше сканера через Custom Primitive Data).
 - `bScanned` сбрасывается, когда DNA предмета становится 0.
-- Окно DNA при взгляде на просканированный предмет: `CH_Allien.ScanInfoWidget` (класс `/Jelly/UI/Scanner/WBP_ItemDNAWidget`) показывается **локально**, обновление по таймеру 0.2 с (`SetScanFocus` / `RefreshScanInfo`).
+- Окно DNA при взгляде на просканированный предмет: `CH_Allien.ScanInfoWidget` (класс `/Jelly/UI/Scanner/WBP_ItemDNAWidget`) показывается **локально**, обновление по таймеру 0.2 с (`SetScanFocus` / `RefreshScanInfo`). Если персонаж больше не `IsLocallyControlled` (смерть → наблюдатель) или предмет уничтожен, `RefreshScanInfo` сам вызывает `ClearScanFocus`: таймер останавливается, виджет прячется. Иначе после смерти с предметом в руке виджет висел над выпавшим предметом.
 - Сетевые флаги: `StartScanningServer` = Server, `StartScanningRPC` = Multicast, `StopScanning` = Server, `ScanCompleteRPC` = Multicast Reliable.
 
 ## Новый DNA-пылесос
