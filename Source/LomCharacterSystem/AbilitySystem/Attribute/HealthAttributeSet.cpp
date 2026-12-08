@@ -18,6 +18,14 @@ namespace
 		const UAbilitySystemComponent* ASC = Set ? Set->GetOwningAbilitySystemComponent() : nullptr;
 		return ImmortalTag.IsValid() && ASC && ASC->HasMatchingGameplayTag(ImmortalTag);
 	}
+
+	// Cheat for trailer recording: while the owner has this tag, mana can't go down.
+	bool HasInfiniteMana(const UAttributeSet* Set)
+	{
+		static const FGameplayTag ManaTag = FGameplayTag::RequestGameplayTag(FName("Jelly.Cheats.InfiniteMana"), false);
+		const UAbilitySystemComponent* ASC = Set ? Set->GetOwningAbilitySystemComponent() : nullptr;
+		return ManaTag.IsValid() && ASC && ASC->HasMatchingGameplayTag(ManaTag);
+	}
 }
 
 void UHealthAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data)
@@ -51,6 +59,12 @@ bool UHealthAttributeSet::PreGameplayEffectExecute(FGameplayEffectModCallbackDat
 
 	// Immortal cheat: drop any instant/periodic damage (shotgun, traps, falls...).
 	if (Data.EvaluatedData.Attribute == GetHealthAttribute() && Data.EvaluatedData.Magnitude < 0.0f && IsImmortal(this))
+	{
+		return false;
+	}
+
+	// Infinite mana cheat: drop mana costs (telekinesis, invisibility, throw...).
+	if (Data.EvaluatedData.Attribute == GetManaAttribute() && Data.EvaluatedData.Magnitude < 0.0f && HasInfiniteMana(this))
 	{
 		return false;
 	}
@@ -115,6 +129,11 @@ void UHealthAttributeSet::PreAttributeChange(
 			0.0f,
 			GetManaMax()
 		);
+		// Infinite mana cheat: also block loss from duration/infinite modifiers.
+		if (NewValue < GetMana() && HasInfiniteMana(this))
+		{
+			NewValue = FMath::Min(GetMana(), GetManaMax());
+		}
 	}
 	Super::PreAttributeChange(Attribute, NewValue);
 }

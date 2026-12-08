@@ -20,6 +20,9 @@ public:
 
 	ATTRIBUTE_ACCESSORS(UStaminaAttributeSet, Stamina);
 
+	virtual bool PreGameplayEffectExecute(struct FGameplayEffectModCallbackData& Data) override;
+	virtual void PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue) override;
+
 protected:
 
 	UFUNCTION()

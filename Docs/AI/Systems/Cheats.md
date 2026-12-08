@@ -13,7 +13,8 @@
 | `/Jelly/Cheats/SG_CheatHistory` | SaveGame с историей команд. Слот `CheatHistory`, пользователь 0 → `Saved/SaveGames/CheatHistory.sav` |
 | `/Jelly/Cheats/PDA_J_CheatItems` | Класс-шаблон (Primary Data Asset) со списком `CheatItems`: массив **Soft Class** ссылок на `LomInventoryItemDefinition` |
 | `/AllienTookMyStaff/Cheats/DA_CheatItems` | Сам список предметов для спавна (на 2026-12-07 это 378 `ID_A_*` из `/AllienTookMyStaff/ItemsS`) |
-| `Source/.../HealthAttributeSet.cpp` | Бессмертие: пока у ASC есть тег `Jelly.Cheats.Immortal`, отрицательные изменения Health отбрасываются |
+| `Source/.../HealthAttributeSet.cpp` | Бессмертие: пока у ASC есть тег `Jelly.Cheats.Immortal`, отрицательные изменения Health отбрасываются. Так же с тегом `Jelly.Cheats.InfiniteMana` не уменьшается Mana (ментальная сила) |
+| `Source/.../StaminaAttributeSet.cpp` | Бесконечная выносливость: пока у ASC есть тег `Jelly.Cheats.InfiniteStamina`, Stamina не уменьшается |
 | `Config/DefaultGame.ini` | `+DirectoriesToAlwaysCook=(Path="/AllienTookMyStaff/Cheats")`, чтобы список попал в сборку |
 
 ## Как работает
@@ -33,7 +34,8 @@
 `Exec` делит строку по `;` и для каждой части вызывает `RunCommand`.
 
 **Где выполняется команда.** `RunCommand` смотрит имя команды:
-- Серверные команды: `immortal dna ammo quest item tpat moveat enemy ai`.
+- Серверные команды: `immortal stamina mana dna ammo quest item tpat moveat enemy ai`.
+  - `stamina` и `mana` обрабатывает `ExtraServerCmd`. Он вызывается первым в `RunWorldServer`, и если команда не его, выполнение идёт дальше по старой цепочке. Новые серверные команды удобно добавлять туда же, не переписывая большой `RunServerCommand`.
   - На хосте они идут сразу в `RunServerCommand`.
   - На клиенте уходят через RPC `ServerRunCheat`. RPC-события созданы вручную, через MCP такие делать нельзя.
 - Остальные выполняются локально: `RunLocalCommand` → `RunCamCommand` → `RunWorldLocal`. Если команда не распознана, она уходит в консоль движка.
@@ -61,9 +63,9 @@
 
 `QuestCmd` разбирает аргумент: `all` → `CompleteAllQuests`, `side` → `CompleteSideQuests`, иначе ключ или номер → `QuestIndexOf` → `CompleteQuest`. Список квестов реплицируется, поэтому подсказка работает и у клиента. Строки с `;` не подсказываются. Enter выполняет команду с выбранным вариантом.
 
-## Команды (на 2026-12-07)
+## Команды (на 2026-12-08)
 
-`help`, `ui 0/1`, `fov`, `fly [0/1]`, `speed`, `logs 0/1`, `items`, `item <name>`, `immortal 0/1`, `ammo <n>`, `tp`, `dna <human|mammal|bird|plant|unknown|all> <n>`, `quests`, `quest main/side1..3/side/all/<n>`, `slomo [x]`, `freeze 0/1`, `smooth <n>`, `dof <cm> [fstop]` / `dof 0`, `exposure <bias>/off`, `mark <n>`, `goto <n>`, `names 0/1`, `hands 0/1`, `enemies`, `enemy [hunter]`, `move [hunterN]`, `ai 0/1`, `music 0/1`, `gfx cinematic/epic`.
+`help`, `ui 0/1`, `fov`, `fly [0/1]`, `speed`, `logs 0/1`, `items`, `item <name>`, `immortal 0/1`, `stamina 0/1`, `mana 0/1`, `ammo <n>`, `tp`, `dna <human|mammal|bird|plant|unknown|all> <n>`, `quests`, `quest main/side1..3/side/all/<n>`, `slomo [x]`, `freeze 0/1`, `smooth <n>`, `dof <cm> [fstop]` / `dof 0`, `exposure <bias>/off`, `mark <n>`, `goto <n>`, `names 0/1`, `hands 0/1`, `enemies`, `enemy [hunter]`, `move [hunterN]`, `ai 0/1`, `music 0/1`, `gfx cinematic/epic`.
 
 ## Как добавить предметы в список спавна
 
