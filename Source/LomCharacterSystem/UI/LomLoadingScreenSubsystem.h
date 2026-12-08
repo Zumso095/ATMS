@@ -41,6 +41,10 @@ private:
 	void HandlePreLoadMap(const FWorldContext& WorldContext, const FString& MapName);
 	void HandlePostLoadMap(UWorld* World);
 	void HandleSeamlessTravel(UWorld* World, const FString& MapName);
+	void HandleSeamlessTravelTransition(UWorld* World);
+
+	/** Stops every playing sound (FMOD events + UE audio). FMOD events started with PlayEvent2D are not owned by any world and would otherwise survive travel. */
+	void StopAllTravelSounds();
 
 	void PreLoadMapInfo(FString MapName);
 

@@ -41,6 +41,7 @@ void ULomLoadingScreenSubsystem::Initialize(FSubsystemCollectionBase& Collection
 	FCoreUObjectDelegates::PreLoadMapWithContext.AddUObject(this, &ThisClass::HandlePreLoadMap);
 	FCoreUObjectDelegates::PostLoadMapWithWorld.AddUObject(this, &ThisClass::HandlePostLoadMap);
 	FWorldDelegates::OnSeamlessTravelStart.AddUObject(this, &ThisClass::HandleSeamlessTravel);
+	FWorldDelegates::OnSeamlessTravelTransition.AddUObject(this, &ThisClass::HandleSeamlessTravelTransition);
 
 	bStartupLoading = true;
 	TimeLoadingScreenLastDismissed = -1.0;
@@ -54,6 +55,7 @@ void ULomLoadingScreenSubsystem::Deinitialize()
 	FCoreUObjectDelegates::PreLoadMapWithContext.RemoveAll(this);
 	FCoreUObjectDelegates::PostLoadMapWithWorld.RemoveAll(this);
 	FWorldDelegates::OnSeamlessTravelStart.RemoveAll(this);
+	FWorldDelegates::OnSeamlessTravelTransition.RemoveAll(this);
 
 	HideLoadingScreen();
 	SetTickableTickType(ETickableTickType::Never);
@@ -110,6 +112,8 @@ void ULomLoadingScreenSubsystem::HandlePreLoadMap(const FWorldContext& WorldCont
 		bSeamlessTravel = false;
 		LoadingMapName = MapName;
 
+		StopAllTravelSounds();
+
 		const bool bWasStartupLoading = bStartupLoading;
 		PreLoadMapInfo(MapName);
 
@@ -143,9 +147,43 @@ void ULomLoadingScreenSubsystem::HandleSeamlessTravel(UWorld* World, const FStri
 		LoadingMapName = MapName;
 		PreLoadMapInfo(MapName);
 
+		StopAllTravelSounds();
+
 		if (GEngine->IsInitialized())
 		{
 			UpdateLoadingScreen();
+		}
+	}
+}
+
+void ULomLoadingScreenSubsystem::HandleSeamlessTravelTransition(UWorld* World)
+{
+	// Fires when switching transition map -> destination map: stop anything the transition map started.
+	if (World && World->GetGameInstance() == GetGameInstance())
+	{
+		StopAllTravelSounds();
+	}
+}
+
+void ULomLoadingScreenSubsystem::StopAllTravelSounds()
+{
+	if (IFMODStudioModule::IsAvailable())
+	{
+		if (FMOD::Studio::System* StudioSystem = IFMODStudioModule::Get().GetStudioSystem(EFMODSystemContext::Runtime))
+		{
+			FMOD::Studio::Bus* MasterBus = nullptr;
+			if (StudioSystem->getBus("bus:/", &MasterBus) == FMOD_OK && MasterBus)
+			{
+				MasterBus->stopAllEvents(FMOD_STUDIO_STOP_IMMEDIATE);
+			}
+		}
+	}
+
+	if (GEngine)
+	{
+		if (FAudioDeviceHandle AudioDevice = GEngine->GetMainAudioDevice())
+		{
+			AudioDevice->StopAllSounds(true);
 		}
 	}
 }
