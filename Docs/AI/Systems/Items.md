@@ -48,7 +48,9 @@
 
 ## Обводка предмета (`ShowOutline_J`)
 
-`GA_J_TraceOutline` вызывает у предмета `ShowOutline_J`. В `B_Pickupable` (EventGraph) это событие включает Custom Depth на `StaticMesh` и выбирает stencil по `ItemOutlineQulityTag` из `B_J_SpecificData` (раньше поле называлось `ItemQulityTag`). Цвет по stencil рисует `M_Outline`.
+`GA_J_TraceOutline` вызывает у предмета `ShowOutline_J`. В `B_Pickupable` (EventGraph) это событие включает Custom Depth на `StaticMesh` и выбирает stencil по переменной актора `OutlineQualityTag` (GameplayTag, Replicated, категория Outline). Цвет по stencil рисует `M_Outline`.
+
+`OutlineQualityTag` заполняется при спавне в `SetDataFromItemDef` (только на сервере, после `RollDNA`) из `ItemOutlineQulityTag` в `B_J_SpecificData` (раньше поле называлось `ItemQulityTag`). Чтобы сменить подсветку во время игры, задавай `OutlineQualityTag` **на сервере**: клиенты получат значение репликацией, и новый цвет появится при следующем наведении (уже показанная обводка сама не перекрашивается). `B_J_MissionComponent` и `B_J_SabotageTarget` по-прежнему читают `ItemOutlineQulityTag` из ItemDef, переменная актора на них не влияет. Статус на 2026-12-09: скомпилировано и сохранено, в PIE не проверено.
 
 Порядок проверок: Commom → Rare → High|Priceless → Cart → запасная ветка.
 
