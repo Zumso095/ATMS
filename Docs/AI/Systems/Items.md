@@ -48,14 +48,31 @@
 
 ## Обводка предмета (`ShowOutline_J`)
 
-`GA_J_TraceOutline` вызывает у предмета `ShowOutline_J`. В `B_Pickupable` (EventGraph) это событие включает Custom Depth на `StaticMesh` и выбирает stencil по `ItemQulityTag` из `B_J_SpecificData`. Цвет по stencil рисует `M_Outline`.
+`GA_J_TraceOutline` вызывает у предмета `ShowOutline_J`. В `B_Pickupable` (EventGraph) это событие включает Custom Depth на `StaticMesh` и выбирает stencil по `ItemOutlineQulityTag` из `B_J_SpecificData` (раньше поле называлось `ItemQulityTag`). Цвет по stencil рисует `M_Outline`.
 
-| Качество | Stencil |
+Порядок проверок: Commom → Rare → High|Priceless → Cart → запасная ветка.
+
+| Тег `ItemOutlineQulityTag` | Stencil |
 |---|---|
-| `Jelly.Items.Quality.Commom` | 1 |
-| `Jelly.Items.Quality.Rare` | 2 |
-| `Jelly.Items.Quality.High`, `Jelly.Items.Quality.Priceless` | 2 |
+| `Jelly.Items.OutlineQuality.Commom` | 1 |
+| `Jelly.Items.OutlineQuality.Rare` | 2 |
+| `Jelly.Items.OutlineQuality.High`, `Jelly.Items.OutlineQuality.Priceless` | 2 |
+| `Jelly.Items.OutlineQuality.Cart` (`ID_A_Cart`, `ID_A_Cart1`) | 4 |
 | любое другое, в том числе пустое | 1 (запасная ветка) |
+
+Новую проверку ставь перед запасной веткой (в `else` последнего Branch), а не после записи другого stencil: так в 2026-12-09 проверка Cart стояла после ветки stencil 2 и тележка всегда получала 1. Дочерние классы не должны сами выставлять stencil после `Parent:ShowOutline_J`: `B_Pickupable_Cart` так перезаписывал его на 1, это убрано (2026-12-09, PIE-ok).
+
+**`M_Outline` (`/Game/Allien`) различает stencil 1–5.** Цвет контура и цвет заливки выбирают две Custom-ноды `StencilPick5_Line` / `StencilPick5_Fill` (вход `S` = CustomStencil, `C1…C5` = цвета; stencil > 5 рисуется цветом 5, 0 не обводится).
+
+| Stencil | Контур | Заливка |
+|---|---|---|
+| 1 | `LineColor_Friend` | `ColorFriend` |
+| 2 | `LineColor_Target` | `ColorTarget` |
+| 3 | `LineColor_Enemy` | `ColorEnemy` |
+| 4 | `LineColor_4` | `Color_4` |
+| 5 | `LineColor_5` | `Color_5` |
+
+`M_Outline_Inst` переопределяет `LineColor_Friend` и `LineColor_Target` — меняй цвета там. В графе остались неподключённые `If_1`/`If_3` и параметр `Custom Stencil` (ни на что не влияют). Статус на 2026-12-09: сохранено, в PIE не проверено.
 
 Раньше обрабатывались только Commom и Rare: предметы с High (`ID_A_Book3`, `ID_A_MoneyDollars`, `ID_A_GoldBar2`) вообще не обводились. Новое качество добавляй в эту же цепочку, иначе оно получит stencil 1. Статус на 2026-12-08: скомпилировано и сохранено, в PIE не проверено.
 
