@@ -23,16 +23,18 @@
 ## Сообщения
 
 Payload — C++ `FAttributeChangedMessage {Instigator, Target, Magnitude}`.
-Действия: `Jelly.Message.Action.{TriggerEntered, ItemScanned, SnapHit, CameraAlert, ButtonUsed, TKGrab, LatchOpened, LockBroken, PlayerRevived, Jump, Crouch}`.
+Действия: `Jelly.Message.Action.{TriggerEntered, ItemScanned, SnapHit, CameraAlert, ButtonUsed, TKGrab, LatchOpened, LockBroken, PlayerRevived, Jump, Crouch, DNASucked}`.
+`DNASucked` имеет дочерние теги по типу DNA: `.Human`, `.Mammal`, `.Bird`, `.Plant`, `.Unknown`. Сообщение шлёт `GA_J_NewDNAVacuum.Tutorial_NotifyDNASucked` один раз в **начале** засасывания: когда пылесос до этого стоял или игрок перевёл его на другой предмет. Target — предмет, Magnitude — первая порция DNA.
 Обучение: `Jelly.Message.Tutorial.Step.{Started, Completed, Failed}`, `.Finished`, `.UI.{Objective, Prompt}`.
 
-Эти сообщения шлют боевые ассеты: `GA_J_Jump`, `GA_J_Crouch`, `GA_J_Snap`, `B_J_Scanner`, `B_J_AlertCamera`, `BP_J_Button` (и все наследники), `GA_J_Telekinetic`, `B_Pickupable_Door`, `GA_J_Resapawn`. Функции названы `Tutorial_*`.
+Эти сообщения шлют боевые ассеты: `GA_J_Jump`, `GA_J_Crouch`, `GA_J_Snap`, `B_J_Scanner`, `B_J_AlertCamera`, `BP_J_Button` (и все наследники), `GA_J_Telekinetic`, `B_Pickupable_Door`, `GA_J_Resapawn`, `GA_J_NewDNAVacuum`. Функции названы `Tutorial_*`.
 
 ## Настройка шага
 
 - `Actions`: Activate / Deactivate (через `BPI_J_TutorialReactor`), Show / Hide, Enable/DisableCollision, Highlight, TeleportPlayer; фаза OnStart / OnComplete / OnFail; `Delay`.
 - Для событий без цели (Jump, Crouch) с количеством > 1 ставь `bUniqueTargets = false`.
 - Для `TriggerEntered` нужен `TargetFilter`.
+- Пылесос: `EventTag = Jelly.Message.Action.DNASucked` засчитывает любой тип DNA, `…DNASucked.Bird` — только Bird. Чтобы требовать DNA одного типа и другого, добавь два условия. Чтобы требовать разные предметы, ставь `bUniqueTargets = true`. Считается число начатых засасываний, а не единицы DNA.
 - Камера `B_J_AlertCamera` поддерживает реактор: `bTutorialStartDisabled`, Activate/Deactivate включают и выключают её.
 - Новые значения в `E_J_TutorialActionType` добавляй **только в конец** (сохранённые шаги хранят индексы).
 
