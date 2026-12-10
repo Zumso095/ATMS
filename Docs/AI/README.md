@@ -10,12 +10,13 @@
 | Файл | О чём |
 |---|---|
 | [Architecture.md](Architecture.md) | Кто за что отвечает: GameMode, PlayerController, PlayerState, персонаж, GAS, UI-слои, смерть и возрождение |
-| [Conventions.md](Conventions.md) | Инженерный регламент команды и ИИ. Выбор владельца, размещение и имена, Blueprint и C++, сеть, производительность, изменение и проверка систем |
+| [Conventions.md](Conventions.md) | Общий регламент BP и C++. Ответственность, размещение, именование, сеть, межсистемные вызовы и выбор проверки |
 | [MCP.md](MCP.md) | Как ИИ подключается к редактору через Unreal MCP и чего MCP не умеет |
 | [TokenUsage.md](TokenUsage.md) | Журнал расхода токенов по каждому чату с ИИ (дописывается в конце чата) |
 | [Systems/Telekinesis.md](Systems/Telekinesis.md) | Телекинез по сети (SmoothSync, владение предметом, бросок, двери: владение при толкании, шеколда, aim assist для мелких предметов) |
 | [Systems/Items.md](Systems/Items.md) | Физические предметы: B_Pickupable, физика из ItemDefinition, спавнер BP_J_ItemSpawner_New, обводка по качеству и почему предмет не обводится, толкание, стояние на предмете, тележка |
 | [Systems/Inventory.md](Systems/Inventory.md) | Инвентарь на GAS: подбор, выбрасывание, tag stacks, делегаты для UI |
+| [Systems/GAS.md](Systems/GAS.md) | Изменение способности или атрибута: ASC, выдача и снятие, ввод, политики выполнения, отмена, эффекты и сетевое предсказание |
 | [Systems/DNA.md](Systems/DNA.md) | Типы DNA, генерация по DA_J_DNAConfig, сканер, новый DNA-пылесос |
 | [Systems/Quests.md](Systems/Quests.md) | Квесты миссии: главные и побочные, MissionComponent, точка сдачи, MVVM UI |
 | [Systems/Tutorial.md](Systems/Tutorial.md) | Обучение на A_MiniTutorial: шаги, триггеры, сообщения |
