@@ -166,6 +166,7 @@ void UStuckRecoveryComponent::CompleteRecovery(bool bSuccess)
 		if (CachedPawn)
 		{
 			PreviousLocation = CachedPawn->GetActorLocation();
+			ResetRecoveryHistory();
 			//LastProgressTransform = CachedPawn->GetActorTransform();
 		}
 
