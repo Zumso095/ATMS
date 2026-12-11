@@ -34,7 +34,8 @@
 
 `/Jelly/Items/Gadgets/NewDNAVacuum`. Старый пылесос (`B_J_DNAVacuum`, `GA_J_DNAVacuum`) не трогали.
 
-- `ID_J_NewDNAVacuum` → `EID_J_NewDNAVacuum` → `AbilitySet_J_NewDNAVacuum`: `GA_J_NewDNAVacuum` (огонь — всасывание), `GA_J_NewDNAVacuum_Eject` (R — выброс капсулы).
+- `ID_J_NewDNAVacuum` → `EID_J_NewDNAVacuum` → `AbilitySet_J_NewDNAVacuum`: `GA_J_NewDNAVacuum` (огонь — всасывание), `GA_J_NewDNAVacuum_Eject` (R — выброс капсулы), `GA_J_NewDNAVacuum_SelectDNA` (колесо — выбор типа DNA).
+- Колесо: `/Jelly/Input/IA_ScrollDNA` (Axis1D, `MouseWheelAxis` в `IM_Jelly_Test`, bConsumeInput = false) → тег `Jelly.Input.ScrollDNA` в `ltInputConfing_Jelly`. Абилка LocalOnly: направление берёт из `WasInputKeyJustPressed` (вверх = −1, вниз = +1) и вызывает `B_J_NewDNAVacuum.CycleSelection`; на сервер выбор уходит через `ServerSelect*`. Своих InputKey-событий и EnableInput у пылесоса больше нет.
 - **Источник правды — tag stacks экземпляра:** `Jelly.Items.Ammo` = число капсул (как заряды Snap, старт 3), `Jelly.DNA.<Type>` = содержимое текущей капсулы (ёмкость 200). Актор `B_J_NewDNAVacuum` только отображает (RepNotify → `UpdateVisuals`).
 - Капсула фиксируется на типе первого всосанного DNA. Колесо мыши выбирает тип, пока капсула пустая. Сосёт только просканированные предметы.
 - Выброс спавнит `B_J_DNATank` (child `B_Pickupable`) с DNA внутри — его можно сдать как предмет. Пустую капсулу выбросить нельзя.
