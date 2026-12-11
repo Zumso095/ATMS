@@ -9,11 +9,18 @@
 | Владелец | Что в нём живёт |
 |---|---|
 | **GameMode** `B_JellyGameMode` + компонент `BC_J_DeathRespawnManager` | Правила матча: смерть, возрождение, наблюдатель, пул цветов скинов |
-| **PlayerController** `Allien_PlayerController` | Весь UI и режимы ввода: панель смерти, меню паузы, таймер отлёта, квест-бар (Tab), `EnterGameInputMode` / `EnterLobbyInputMode` |
+| **GameState** `GameStateAllien` | Компонент миссии `B_J_MissionComponent` хранит общие для команды `QuestStates`. Сервер меняет их, клиенты получают через репликацию. [Квесты](Systems/Quests.md) |
+| **PlayerController** `Allien_PlayerController` | Точки входа в локальный UI и режимы ввода владельца: панель смерти, меню паузы, таймер отлёта, квест-бар (Tab), `EnterGameInputMode` / `EnterLobbyInputMode` |
 | **PlayerState** `AllienPlayerState` (родитель `LomPlayerState`) | Данные игрока, которые должны пережить смерть пешки: `DisplayName` (RepNotify), `bIsReadyToStart`, `SkinMaterial`, статистика забега `PlayerRun*` (в т. ч. `PlayerRunDeaths`, `PlayerRunRevives`) |
 | **Персонаж** `CH_Allien` (родитель `CH_Jelly_Player`) | Тело: движение, меш, телекинез. UI-события персонажа — тонкие обёртки, которые перенаправляют в PC |
 | **Компоненты персонажа** | `BPC_J_TagListner` — реакция на теги/атрибуты GAS (звуки, виньетка, MegaJump, LowGravity, Stun). `BPC_J_Revive` — возрождение товарища (реплицируемый) |
 | **GAS** | Статусы и эффекты (GE), способности (GA), визуал эффектов — GameplayCue (например `GCN_Invisible`) |
+
+В нативном `ALomCharacter` компонент способностей (ASC) создаётся у персонажа. Вызов `InitAbilityActorInfo(this, this)` задаёт персонажа и как OwnerActor, и как AvatarActor. При замене пешки заново определи источник способностей для UI. У `ALomGameState` есть отдельный ASC. [Персонаж](../../Source/LomCharacterSystem/Character/LomCharacter.cpp) · [GameState](../../Source/LomCharacterSystem/Game/LomGameState.cpp) · [Правила GAS](Systems/GAS.md)
+
+Для сетевого доступа учитывай, на какой машине существует владелец. Правила GameMode выполняет сервер. PlayerController доступен серверу и управляющему клиенту. Общую информацию для других игроков получай из реплицируемого GameState или PlayerState по смыслу данных.
+
+При смене карты GameInstance может пережить прежний мир. Получай ссылки на акторов нового мира заново. В ATMS роутер сообщений принадлежит GameInstance, а менеджер игрового UI — миру. У каждого клиента своя локальная ViewModel. Доставку состояния на клиент обеспечивает владелец игровых данных. [Gameplay Message Router](../../Plugins/GameplayMessageRouter/Source/GameplayMessageRuntime/Public/GameFramework/GameplayMessageSubsystem.h) · [UI Manager](../../Source/LomCharacterSystem/UI/LomGameUIManagerSubsystem.h)
 
 ## Смерть и возрождение
 
@@ -39,6 +46,8 @@ GA_J_Resapawn → BPC_J_Revive.BeginRevive / EndRevive
 
 ## UI-слои
 
+- Квестовая панель и её строки получают данные через свои ViewModel. Репликация `QuestStates` приводит к локальному сообщению об изменении, после которого обновляется UI. При привязке сначала прочитай текущее состояние, обновляй привязанные значения через FieldNotify, освобождай старые подписки при смене источника. Виджет передаёт намерение игрока владельцу операции. [Поток квестов](Systems/Quests.md)
+- У полосы воскрешения достаточно серверного времени начала и локального вычисления прогресса. Выбирай способ обновления по источнику данных и частоте изменения видимого значения.
 - `W_J_GameHUD` живёт на слое `UI.Layer.Game` и прячет весь свой канвас по тегу `Jelly.UI.HIde`. **Не встраивай меню внутрь HUD.**
 - Меню и панели кладутся на `UI.Layer.UI` через `PushContentToLayer`. Виджет должен наследоваться от `LomCommonActivatableWidget`.
   - `W_DeathPanel` — GameOnly, без фокуса.
