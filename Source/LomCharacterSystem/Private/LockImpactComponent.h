@@ -4,6 +4,7 @@
 #include "Engine/NetSerialization.h"
 #include "LockImpactComponent.generated.h"
 
+class UFMODEvent;
 class UMaterialInstanceDynamic;
 class UNiagaraSystem;
 class UPrimitiveComponent;
@@ -42,6 +43,7 @@ private:
 	void StartFall(const FVector& IncomingDirection);
 	void UpdateFall(float DeltaTime);
 	void DestroyFallingLock();
+	void PlayLockSound(const TSoftObjectPtr<UFMODEvent>& Sound, USceneComponent* AttachTo) const;
 
 	UPROPERTY(EditDefaultsOnly, Category="Lock")
 	TObjectPtr<UStaticMesh> BodyMesh;
@@ -51,6 +53,14 @@ private:
 
 	UPROPERTY(EditDefaultsOnly, Category="Lock")
 	TSoftObjectPtr<UNiagaraSystem> ImpactSparks;
+
+	/** Played on every counted hit that does not break the lock (attached to the Lock component). */
+	UPROPERTY(EditDefaultsOnly, Category="Lock|Sound")
+	TSoftObjectPtr<UFMODEvent> HitSound;
+
+	/** Played on the hit that breaks the lock (attached to the falling lock). */
+	UPROPERTY(EditDefaultsOnly, Category="Lock|Sound")
+	TSoftObjectPtr<UFMODEvent> BreakSound;
 
 	UPROPERTY(ReplicatedUsing=OnRep_HitCount)
 	uint8 HitCount = 0;

@@ -106,6 +106,18 @@
 
 Статус на 2026-12-08: BP сохранены, C++ собран. Заморозка и разморозка проверены в PIE (хост и клиент). Полы не исправлены.
 
+## Звуки удара и скольжения
+
+Оба звука запускаются из `OnComponentHit(StaticMesh)` в `B_Pickupable`. Общие блокировки: `bBlockSound` (охотник задел предмет — тишина 5 с) и `StartClosed`.
+
+- **Удар:** `NormalImpulse > 100` и скорость > 20 → `DoOnce` → `PlayHitSound` → `PlayHitSoundMC` (`sfx_obj_drop`) + `MakeNoiseItem` (шум для ИИ). Повтор не чаще чем раз в 0.5 с.
+- **Скольжение** (ветка `else` той же проверки) → `TryPlaySlideSound(Hit_ImpactNormal)`. Звук играет, если скорость вдоль поверхности `|v − n·(v·n)|` > `SlideMinSpeed` (50), `ImpactNormal.Z` > 0.5 (только пол, не стены), прошло больше `SlideSoundInterval` (0.35 с) и у предмета есть `PhysMaterial`. Затем `PlaySlideSound` → `PlaySlideSoundMC` (`sfx_obj_slide`). Шума для ИИ скольжение не создаёт.
+- Оба MC-события: `PlayEventAttached` на StaticMesh, окклюзия (Visibility, 5 лучей), FMOD-параметр `Object_Material` = `SurfaceType` из `PhysMaterial` предмета.
+- В FMOD оба события one-shot. Параметра скорости нет, громкость от скорости не меняется.
+- Скольжение рассчитано на то, что Chaos присылает Hit каждый кадр, пока предмет едет по полу. Если на каком-то предмете звука нет, это первое, что нужно проверить.
+
+Статус на 2026-12-14: скольжение добавлено и сохранено. Репликацию `PlaySlideSound`/`PlaySlideSoundMC` нужно выставить вручную, как у `PlayHitSound`/`PlayHitSoundMC` (через MCP флаги RPC не задаются). В PIE не проверено.
+
 ## Тележка `B_Pickupable_Cart`
 
 Ящик, предметы внутри сохраняют физику (в стиле R.E.P.O.).

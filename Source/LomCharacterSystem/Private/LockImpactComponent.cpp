@@ -3,6 +3,9 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "Engine/StaticMesh.h"
+#include "FMODAudioComponent.h"
+#include "FMODBlueprintStatics.h"
+#include "FMODEvent.h"
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Net/UnrealNetwork.h"
@@ -57,6 +60,14 @@ void ULomLockImpactComponent::BeginPlay()
 	if (ImpactSparks.IsNull())
 	{
 		ImpactSparks = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/Jelly/Items/Base/Door/Locks_etc/Zamok/NS_LockImpactAmber.NS_LockImpactAmber")));
+	}
+	if (HitSound.IsNull())
+	{
+		HitSound = TSoftObjectPtr<UFMODEvent>(FSoftObjectPath(TEXT("/Game/FMOD/Events/SFX/ENVIRONMENT/01__Doors/sfx_padlock_hit.sfx_padlock_hit")));
+	}
+	if (BreakSound.IsNull())
+	{
+		BreakSound = TSoftObjectPtr<UFMODEvent>(FSoftObjectPath(TEXT("/Game/FMOD/Events/SFX/ENVIRONMENT/01__Doors/sfx_padlock_break.sfx_padlock_break")));
 	}
 	if (!BodyMesh || !ShackleMesh || GetNetMode() == NM_DedicatedServer)
 	{
@@ -173,15 +184,37 @@ void ULomLockImpactComponent::MulticastLockImpact_Implementation(uint8 Count, FV
 		StartFall(IncomingDirection);
 		Body->SetVisibility(false);
 		Shackle->SetVisibility(false);
+		PlayLockSound(BreakSound, FallingRoot);
 	}
 	else
 	{
+		PlayLockSound(HitSound, Anchor);
 		RestRotation = Anchor->GetRelativeRotation().Quaternion();
 		SwingElapsed = 0.0f;
 		SwingStrength = Count == 1 ? 10.0f : 19.0f;
 		bSwinging = true;
 	}
 	SetComponentTickEnabled(true);
+}
+
+void ULomLockImpactComponent::PlayLockSound(const TSoftObjectPtr<UFMODEvent>& Sound, USceneComponent* AttachTo) const
+{
+	UFMODEvent* Event = Sound.LoadSynchronous();
+	if (!Event || !AttachTo)
+	{
+		return;
+	}
+	// Same setup as the door sounds in B_Pickupable_Door: attached, occluded, played after the settings are applied.
+	UFMODAudioComponent* Audio = UFMODBlueprintStatics::PlayEventAttached(Event, AttachTo, NAME_None, FVector::ZeroVector,
+		EAttachLocation::KeepRelativeOffset, true, false, true);
+	if (!Audio)
+	{
+		return;
+	}
+	Audio->OcclusionDetails.bEnableOcclusion = true;
+	Audio->OcclusionDetails.OcclusionTraceChannel = ECC_Visibility;
+	Audio->OcclusionDetails.bUseComplexCollisionForOcclusion = true;
+	Audio->Play();
 }
 
 void ULomLockImpactComponent::RestoreSwing()
