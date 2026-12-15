@@ -40,9 +40,6 @@ private:
 
 	UStaticMeshComponent* AddLockMesh(USceneComponent& Parent, UStaticMesh* Mesh) const;
 	void RestoreSwing();
-	void StartFall(const FVector& IncomingDirection);
-	void UpdateFall(float DeltaTime);
-	void DestroyFallingLock();
 	void PlayLockSound(const TSoftObjectPtr<UFMODEvent>& Sound, USceneComponent* AttachTo) const;
 
 	UPROPERTY(EditDefaultsOnly, Category="Lock")
@@ -58,7 +55,7 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category="Lock|Sound")
 	TSoftObjectPtr<UFMODEvent> HitSound;
 
-	/** Played on the hit that breaks the lock (attached to the falling lock). */
+	/** Played on the hit that breaks the lock (attached to the Lock component). The physical lock pickup is spawned by the owner Blueprint. */
 	UPROPERTY(EditDefaultsOnly, Category="Lock|Sound")
 	TSoftObjectPtr<UFMODEvent> BreakSound;
 
@@ -77,26 +74,10 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> Lamps;
 
-	UPROPERTY(Transient)
-	TObjectPtr<USceneComponent> FallingRoot;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UStaticMeshComponent> FallingBody;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UStaticMeshComponent> FallingShackle;
-
 	TMap<TWeakObjectPtr<AActor>, double> RecentStrikes;
 	FQuat RestRotation = FQuat::Identity;
-	FVector FallCenter = FVector::ZeroVector;
-	FVector LocalCenter = FVector::ZeroVector;
-	FVector FallVelocity = FVector::ZeroVector;
-	float GroundRadius = 2.0f;
-	float FallElapsed = 0.0f;
 	float SwingElapsed = 0.0f;
 	float SwingStrength = 0.0f;
 	bool bLockedVisual = false;
 	bool bSwinging = false;
-	bool bSettled = false;
-	bool bBounced = false;
 };
