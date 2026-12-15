@@ -20,7 +20,14 @@
 
 ## Как работает
 
-**Активация (LocalPredicted, выполняется на клиенте и на сервере).** `EventActivateAbility`: если `GameTime < CooldownEndTime`, способность сразу завершается. Иначе `CommitAbility`, затем `CooldownEndTime = now + Duration + Cooldown`, потом `GameplayCue.Snap`, `ServerFlash`, `StartThermalLocal`, `Delay(Duration)`, `EndAbility`.
+**Активация (LocalPredicted, выполняется на клиенте и на сервере).** `EventActivateAbility`: если `GetServerTime() < GetCooldownEnd()`, способность сразу завершается. Иначе `CommitAbility`, затем `CooldownEndTime = now + Duration + Cooldown`, `SaveCooldownToItem`, потом `GameplayCue.Thermal`, `ServerFlash`, `StartThermalLocal`, `Delay(Duration)`, `EndAbility`.
+
+**Откат хранится в предмете.** Время окончания отката записывается в tag stack `Jelly.Items.CooldownEnd` экземпляра предмета (серверное время × 10, целое). Поэтому у каждой термалки свой откат: он сохраняется, если убрать её из рук, выбросить или отдать другому игроку, и продолжает идти, пока предмет лежит.
+- `GetServerTime` — `GameState.GetServerWorldTimeSeconds`. Одинаковое время на сервере и клиентах, используется в GA везде вместо `GetGameTimeInSeconds`.
+- `GetCooldownEnd` — большее из переменной `CooldownEndTime` и значения tag stack × 0.1. Если значение в предмете дальше в будущем, чем `Duration + Cooldown`, оно считается устаревшим (например, после смены уровня) и не учитывается.
+- `SaveCooldownToItem` — только на authority: `OverrideTagStack(Jelly.Items.CooldownEnd, Round(CooldownEndTime × 10))`. Переменная `CooldownEndTime` остаётся, чтобы клиент не мог нажать повторно, пока значение не пришло по сети.
+- Перенос между инвентарём и актором: `B_Pickupable.CopyStacksFromInstance` при выбрасывании, `GA_J_PickupItem.CopyStacksToInstance` при подборе (см. [Inventory.md](Inventory.md)).
+- `EventAbilityAdded` → `BroadcastCooldownResume`: если откат ещё идёт, шлёт `Jelly.UI.GadgetCooldown` с `Duration = 0` и `Cooldown = оставшееся время`.
 - `ServerFlash` выполняется только с authority: вызывает `FlashOn` у `B_J_Thermal` (монтаж руки и вспышка у всех).
 - `StartThermalLocal` выполняется только при IsLocallyControlled:
   - уровень: `GetEffectiveLevel` = `Level` + tag stack `Jelly.Items.Level` у экземпляра предмета, ограничено длиной массива;
@@ -39,7 +46,7 @@
 - Стоит в игровом HUD `/Jelly/UI/HUD/Gadgets/WBP_CurrentItemWidget` внутри `ScannerMotion`, по центру поверх `ScannerIcon` (кольцо 44 px).
 - Сообщение `Jelly.UI.GadgetCooldown` передаётся в `ST_J_UI_INFO`: `Owner` = pawn, `AmmoCount` = `Duration`, `AmmoMax` = `Cooldown` (числа текстом). Виджет принимает его только если `Owner == GetOwningPlayerPawn`, иначе на listen-сервере хост видел бы чужой откат.
 - `StartCooldown` запоминает время начала. Дальше `UpdateView` на Tick: пока идёт эффект, оранжевое кольцо убывает за `Duration`; во время отката такое же оранжевое кольцо убывает за `Cooldown`. Цифра в центре — оставшиеся секунды. В конце кольцо 0.5 с мигает зелёным и гаснет, потом `StopCooldown` скрывает виджет.
-- Скрывается и при снятии гаджета: `WBP_CurrentItemWidget` вызывает `StopCooldown` в `OnItemUnequipped_Event` и `SlotEmpty`. Это верно, потому что при повторной экипировке откат в GA всё равно сбрасывается.
+- Скрывается и при снятии гаджета: `WBP_CurrentItemWidget` вызывает `StopCooldown` в `OnItemUnequipped_Event` и `SlotEmpty`. При повторной экипировке `BroadcastCooldownResume` снова показывает кольцо с оставшимися секундами. Кольцо начинается с полного круга, а не с оставшейся доли.
 - Цвет и прогресс задаются через MID (`InitMID` берёт `GetDynamicMaterial` у картинки `Ring`, `ApplyRing` ставит `Percent` и `Color`). Параметры материала: `Percent`, `Color`, `Inner` (внутренний радиус, толщина кольца), `BgAlpha` (яркость пустой части), `DiscAlpha` (тёмный круг под цифрой).
 - Виджет общий: любой гаджет может отправить `Jelly.UI.GadgetCooldown` с теми же полями.
 
@@ -67,7 +74,12 @@
 - **Stencil 0 у целей.** `M_Outline` рисует обводку у всего со stencil > 0. Тепловизор берёт только stencil 0 и пропускает компоненты, у которых Custom Depth уже включён, чтобы не сломать чужую обводку.
 - **`WidgetComponent` — это `MeshComponent`.** Табличка с именем над головой тоже светилась, поэтому виджеты исключены.
 - **Actor Tags у размещённых акторов.** Тег, добавленный в класс, может не дойти до уже стоящих в уровне экземпляров: у них в уровне сохранён свой список Tags (так было с Hunter в `A_Another_Test_Level`). Поэтому основные классы ищутся напрямую, а тег нужен для остального.
-- **Откат живёт в экземпляре GA.** Если снять устройство и надеть снова, откат обнуляется. Отдельного cooldown GE нет: MCP не умеет создавать GameplayEffect.
+- **Откат — это tag stack, а не GE.** Отдельного cooldown GE нет: MCP не умеет создавать GameplayEffect. Переменная GA пропадает вместе со способностью при снятии предмета, поэтому источник правды — `Jelly.Items.CooldownEnd` в предмете. Если появится новый путь, по которому предмет пересоздаётся (не через `CopyStacksFromInstance` / `CopyStacksToInstance`), тег надо копировать и там, иначе откат обнулится.
+- **На клиенте `EventAbilityAdded` срабатывает раньше экипировки.** `GetAssociatedEquipment` там ещё пустой, и чтение предмета давало `Accessed None ... CallFunc_GetAssociatedEquipment_ReturnValue`. Поэтому:
+  - `GetCooldownEnd` сначала проверяет `IsValid(GetAssociatedEquipment)`, а если экипировки нет, возвращает только `CooldownEndTime`;
+  - `BroadcastCooldownResume` при пустой экипировке вызывает `RetryCooldownResume`: повтор через 0,2 с (`SetTimerbyFunctionName`), не больше 10 раз (счётчик `ResumeTries`).
+  
+  Если кольцо всё равно не появилось (например, виджет скрылся после события смены слота), сам откат соблюдается: сервер проверяет его по предмету.
 - **Два HUD гаджета.** Режим `GMD_Allien_Game` использует `WBP_CurrentItemWidget`. Старый `WBP_CurrentWeapponInfo` (внутри `WBP_GameplayUIRoot`) в этом режиме не создаётся, поэтому то, что добавлено только в него, в игре не видно.
 - **Выход VectorParameter по умолчанию — RGB.** Если подать его в Custom-ноду, а в коде обратиться к `.a`, материал не скомпилируется и кольцо не нарисуется без ошибок в логе. Подключать надо выход `RGBA`.
 - **Custom Depth — это глубина по оси камеры, а не расстояние.** У краёв экрана она меньше реального расстояния, поэтому `FadeEnd` = 90% радиуса, с запасом.
@@ -80,3 +92,5 @@ PIE, Play As Client, 2 игрока, Hunter и манекен в уровне:
 3. Отойти к краю радиуса: цель плавно гаснет, а не пропадает резко.
 4. У второго игрока экран не меняется. Повторное нажатие во время отката ничего не делает.
 5. Над иконкой гаджета оранжевое кольцо с отсчётом 5…1, затем 10…1, в конце зелёная вспышка. При смене гаджета кольцо пропадает.
+6. Включить термалку, убрать из рук (F) и достать снова: кольцо показывает оставшиеся секунды, нажатие до конца отката ничего не делает.
+7. Включить и выбросить: если поднять сразу, откат продолжается; если через 15+ с — готова. У двух выброшенных термалок откаты независимые. Если поднимет другой игрок, у него тот же откат.

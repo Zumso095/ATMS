@@ -17,7 +17,7 @@
 
 ## Как работает
 
-**Подбор:** событие `Jelly.Events.Item.Pickup` (Target = `B_Pickupable`, EventMagnitude = слот) → проверка `IsAddable` → если слот занят, старый предмет выбрасывается событием Drop → `AddItemDefinition` → копирование tag stacks (патроны `Jelly.Items.Ammo`, DNA `Jelly.DNA.*`) из актора в экземпляр → `AddItemToSlotByIndex` → GE предмета → актор уничтожается → отмена телекинеза → через 0.2 с активируется слот.
+**Подбор:** событие `Jelly.Events.Item.Pickup` (Target = `B_Pickupable`, EventMagnitude = слот) → проверка `IsAddable` → если слот занят, старый предмет выбрасывается событием Drop → `AddItemDefinition` → копирование tag stacks (патроны `Jelly.Items.Ammo`, DNA `Jelly.DNA.*`, откат гаджета `Jelly.Items.CooldownEnd`) из актора в экземпляр → `AddItemToSlotByIndex` → GE предмета → актор уничтожается → отмена телекинеза → через 0.2 с активируется слот.
 
 **Выбрасывание:** `DropItemInstance` спавнит актор. Класс актора берётся из `B_InventoryFragment_PickUpData.PickupActorClass` (SoftClassPath) в ItemDefinition; если не задан или не загрузился — обычный `B_Pickupable`. Tag stacks копируются обратно в актор (`B_Pickupable.CopyStacksFromInstance`).
 
