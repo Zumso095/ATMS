@@ -36,6 +36,14 @@
 
 **Меш по умолчанию = None.** Клиент получает меш через `OnRep_BaseMesh` → `ApplyMesh` (`AsyncLoadAsset`). Физика включается только после установки меша. Предметы приходят на клиент за много кадров. Раньше по умолчанию у `StaticMesh` стояла сфера движка диаметром 1 м с коллизией `BlockAllDynamic`, и она выталкивала уже упавших соседей. У клиента предметы разлетались, а на сервере лежали ровно. Клиент не исправлялся сам: в `OnComponentSleep` у предмета без владельца выключается тик SmoothSync, и спящий предмет не шлёт позицию. 2026-12-08 сфера заменена на None. Не возвращай сферу в компонент: без меша предмет просто невидим. Статус на 2026-12-08: проверено в PIE (Listen Server + клиент) вместе с `Switch Has Authority` в обоих спавнерах.
 
+### Спавн по строковому пути и кук
+
+Ассеты Jelly не могут ссылаться на AllienTookMyStaff (`AssetReferenceRestrictions`), поэтому `ID_A_*` из Jelly загружают по строке: `MakeSoftClassPath("/AllienTookMyStaff/ItemsS/ID_X.ID_X_C")` → `ToSoftClassReference` → `LoadClassAssetBlocking` → Cast to `LomInventoryItemDefinition` class.
+
+**Кукер строку ссылкой не считает.** Если на ассет больше никто не ссылается (например, ID только что создан), он не попадёт в билд. В редакторе всё работает, а в билде загрузка вернёт пусто, Cast не пройдёт, и предмет молча не заспавнится. Поэтому `/AllienTookMyStaff/ItemsS` добавлена в `DirectoriesToAlwaysCook` в `Config/DefaultGame.ini`. Новые ассеты, которые грузятся по строке из другой папки, добавляй туда же. Проверка: файл есть в `Saved/Cooked/Windows/LomCharacterSystem/Plugins/...` после кука.
+
+Пример: сбитый замок двери. В `B_Pickupable_Door` при третьем ударе (ветка `Register Lock Impact` = true, только сервер) функция `SpawnBrokenLockPickup` спавнит `B_Pickupable` с `ID_A_Lock` в точке компонента `Lock` и даёт импульс назад, к ударившему. Падающий визуальный обломок из C++ `LockImpactComponent` убран. Статус на 2026-12-15: в PIE работает, в билде без `DirectoriesToAlwaysCook` предмет не появлялся; после правки ini билд не перепроверен.
+
 ## Кто симулирует предмет (владение)
 
 Позицию рассылает **SmoothSync**: если `Owner` актора ведёт к PlayerController, отправляет этот клиент, иначе сервер.
@@ -113,8 +121,10 @@
 - **Удар:** `NormalImpulse > 100` и скорость > 20 → `DoOnce` → `PlayHitSound` → `PlayHitSoundMC` (`sfx_obj_drop`) + `MakeNoiseItem` (шум для ИИ). Повтор не чаще чем раз в 0.5 с.
 - **Скольжение** (ветка `else` той же проверки) → `TryPlaySlideSound(Hit_ImpactNormal)`. Звук играет, если скорость вдоль поверхности `|v − n·(v·n)|` > `SlideMinSpeed` (50), `ImpactNormal.Z` > 0.5 (только пол, не стены), прошло больше `SlideSoundInterval` (0.35 с) и у предмета есть `PhysMaterial`. Затем `PlaySlideSound` → `PlaySlideSoundMC` (`sfx_obj_slide`). Шума для ИИ скольжение не создаёт.
 - Оба MC-события: `PlayEventAttached` на StaticMesh, окклюзия (Visibility, 5 лучей), FMOD-параметр `Object_Material` = `SurfaceType` из `PhysMaterial` предмета.
-- В FMOD оба события one-shot. Параметра скорости нет, громкость от скорости не меняется.
+- В FMOD оба события one-shot. Параметра скорости нет.
+- **Громкость удара от силы** (режим `bScaleHitVolumeByDeltaV`, категория Sound|Hit, по умолчанию выключен → громкость 1.0). Порог срабатывания тот же. Перед `PlayHitSound` вызывается `GetHitVolume(NormalImpulse, HitComponent)`: Δv = `|NormalImpulse| / масса` (см/с), `MapRangeClamped(Δv, HitDeltaVMin 50, HitDeltaVMax 900, HitVolumeMin 0.25, HitVolumeMax 1.0)`. Δv, а не импульс — чтобы тяжёлые предметы не были всегда громкими. `Volume` идёт параметром через `PlayHitSound` → `PlayHitSoundMC` → FMOD `SetVolume` **после** `Play` (до `Play` экземпляра FMOD ещё нет, и `SetVolume` молча ничего не делает — в отличие от параметров, громкость плагин не запоминает). Параметры у RPC-событий добавлены вручную (MCP не умеет). Новые переменные выставлены в Class Defaults у `B_Pickupable_Cart`, `B_J_DNATank`, `B_J_SaboatgeUseItem`, `B_J_NewDNAVacuumPickup` (были 0 → был бы беззвучный удар). Статус 2026-12-15: сохранено, в PIE работает (громкость растёт с высотой падения).
 - Скольжение рассчитано на то, что Chaos присылает Hit каждый кадр, пока предмет едет по полу. Если на каком-то предмете звука нет, это первое, что нужно проверить.
+- Если звук скольжения у предмета играет без остановки, проверь Class Defaults его класса: `SlideMinSpeed` (50), `SlideSoundInterval` (0.35), `LastSlideSoundTime` (-100). У `B_Pickupable_Cart`, `B_J_DNATank` и `B_J_SaboatgeUseItem` все три были 0, и звук запускался каждый кадр при любом касании. 2026-12-15 значения выставлены. Эти классы создавались через MCP (`create` + `set_parent`), и переменные, добавленные в `B_Pickupable` позже, у них могут оказаться нулевыми.
 
 Статус на 2026-12-14: скольжение добавлено и сохранено. Репликацию `PlaySlideSound`/`PlaySlideSoundMC` нужно выставить вручную, как у `PlayHitSound`/`PlayHitSoundMC` (через MCP флаги RPC не задаются). В PIE не проверено.
 
