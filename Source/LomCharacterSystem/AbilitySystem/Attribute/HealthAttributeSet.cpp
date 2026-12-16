@@ -26,6 +26,19 @@ namespace
 		const UAbilitySystemComponent* ASC = Set ? Set->GetOwningAbilitySystemComponent() : nullptr;
 		return ManaTag.IsValid() && ASC && ASC->HasMatchingGameplayTag(ManaTag);
 	}
+
+	// A mana cost effect with this asset tag may take mana below 0 (charged throw, see GA_J_ThrowItem.bAllowNegativeMana).
+	bool AllowsNegativeMana(const FGameplayEffectSpec& Spec)
+	{
+		static const FGameplayTag AllowTag = FGameplayTag::RequestGameplayTag(FName("Jelly.Mana.AllowNegative"), false);
+		if (!AllowTag.IsValid())
+		{
+			return false;
+		}
+		FGameplayTagContainer AssetTags;
+		Spec.GetAllAssetTags(AssetTags);
+		return AssetTags.HasTagExact(AllowTag);
+	}
 }
 
 void UHealthAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data)
@@ -49,6 +62,15 @@ void UHealthAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCall
 		OnHealthChanged.Broadcast(effectContextHandle.GetInstigator(), &Data.EffectSpec, Data.EvaluatedData.Magnitude, OldHealth, NewHealth);
 
 	}
+	else if (Data.EvaluatedData.Attribute == GetManaAttribute())
+	{
+		// Mana may be negative (down to -ManaMax) only after a cost tagged Jelly.Mana.AllowNegative.
+		// Any other change can't push it below 0, nor deeper below 0 than it already was; regen still works from below 0.
+		const float Floor = AllowsNegativeMana(Data.EffectSpec)
+			? -FMath::Max(0.0f, GetManaMax())
+			: FMath::Min(manaBeforeChange, 0.0f);
+		SetMana(FMath::Clamp(GetMana(), Floor, FMath::Max(0.0f, GetManaMax())));
+	}
 
 
 }
@@ -56,6 +78,7 @@ void UHealthAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCall
 bool UHealthAttributeSet::PreGameplayEffectExecute(FGameplayEffectModCallbackData& Data)
 {
 	healthBeforeChange = GetHealth();
+	manaBeforeChange = GetMana();
 
 	// Immortal cheat: drop any instant/periodic damage (shotgun, traps, falls...).
 	if (Data.EvaluatedData.Attribute == GetHealthAttribute() && Data.EvaluatedData.Magnitude < 0.0f && IsImmortal(this))
@@ -124,10 +147,12 @@ void UHealthAttributeSet::PreAttributeChange(
 	}
 	else if (Attribute == GetManaAttribute())
 	{
+		// Lower bound is -ManaMax, not 0: a negative base value (charged throw) must stay visible.
+		// The 0 floor for ordinary costs is enforced in PostGameplayEffectExecute.
 		NewValue = FMath::Clamp(
 			NewValue,
-			0.0f,
-			GetManaMax()
+			-FMath::Max(0.0f, GetManaMax()),
+			FMath::Max(0.0f, GetManaMax())
 		);
 		// Infinite mana cheat: also block loss from duration/infinite modifiers.
 		if (NewValue < GetMana() && HasInfiniteMana(this))

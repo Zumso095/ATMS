@@ -65,4 +65,5 @@ private:
     FGameplayAttributeData ManaMax;
 
     float healthBeforeChange = 0;
+    float manaBeforeChange = 0;
 };
