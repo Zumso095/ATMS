@@ -38,6 +38,15 @@ Payload — C++ `FAttributeChangedMessage {Instigator, Target, Magnitude}`.
 - Камера `B_J_AlertCamera` поддерживает реактор: `bTutorialStartDisabled`, Activate/Deactivate включают и выключают её.
 - Новые значения в `E_J_TutorialActionType` добавляй **только в конец** (сохранённые шаги хранят индексы).
 
+## Завершение обучения
+
+`B_J_TutorialManager.FinishTutorial`: скрыть задачу → подсказка `FinishedText` → `MarkTutorialCompleted` (`TutorialState = Completed`) → сообщение `Jelly.Message.Tutorial.Finished` → `Delay(FinishDelay)` → **ServerTravel** (нода Advanced Sessions, как в `B_JellyGameMode`) на `FinishLevelName`. Если `FinishLevelName` пустое (`None`), перехода нет.
+
+- `FinishLevelName` — имя или путь карты (например `rancho_with_props_final`). Карта должна быть в списке Maps to Include, иначе в сборке переход не сработает.
+- ServerTravel срабатывает только на сервере; в одиночной игре игрок и есть сервер.
+- Раньше здесь был `OpenLevel`: на listen-сервере он отключает клиентов, поэтому заменён (2026-12-16).
+- Seamless travel в PIE требует `net.AllowPIESeamlessTravel 1`, иначе проверяй в Standalone.
+
 ## Подводные камни
 
 - Не называй функции BP так же, как функции интерфейса (`Tutorial_Activate` и интерфейсный `TutorialActivate` дают одинаковый id).
