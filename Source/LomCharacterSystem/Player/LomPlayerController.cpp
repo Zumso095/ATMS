@@ -4,6 +4,9 @@
 #include "LomPlayerController.h"
 #include "Components/GameFrameworkComponentManager.h"
 #include "Game/LomGameModeManagerComponent.h"
+#include "AbilitySystem/LomAbilitySystemComponent.h"
+#include "OnlineSubsystemUtils.h"
+#include "Interfaces/OnlineExternalUIInterface.h"
 
 const FName ALomPlayerController::NAME_ReadyForInput("ReadyForInput");
 
@@ -18,12 +21,30 @@ void ALomPlayerController::BeginPlay()
 {
 	UGameFrameworkComponentManager::SendGameFrameworkComponentExtensionEvent(this, UGameFrameworkComponentManager::NAME_GameActorReady);
 	Super::BeginPlay();
+
+	if (IsLocalController())
+	{
+		if (IOnlineExternalUIPtr ExternalUI = Online::GetExternalUIInterface(GetWorld()))
+		{
+			ExternalUIChangeHandle = ExternalUI->AddOnExternalUIChangeDelegate_Handle(
+				FOnExternalUIChangeDelegate::CreateUObject(this, &ALomPlayerController::HandleExternalUIChange));
+		}
+	}
 	//UGameFrameworkComponentManager::SendGameFrameworkComponentExtensionEvent(GetPawn(), ALomPlayerController::NAME_ReadyForInput);
 
 }
 
 void ALomPlayerController::EndPlay(EEndPlayReason::Type EndPlayReason)
 {
+	if (ExternalUIChangeHandle.IsValid())
+	{
+		if (IOnlineExternalUIPtr ExternalUI = Online::GetExternalUIInterface(GetWorld()))
+		{
+			ExternalUI->ClearOnExternalUIChangeDelegate_Handle(ExternalUIChangeHandle);
+		}
+		ExternalUIChangeHandle.Reset();
+	}
+
 	UGameFrameworkComponentManager::RemoveGameFrameworkComponentReceiver(this);
 	Super::EndPlay(EndPlayReason);
 }
@@ -82,4 +103,27 @@ void ALomPlayerController::GameModeLoadCompleted()
 {
 	UGameFrameworkComponentManager::SendGameFrameworkComponentExtensionEvent(GetPawn(), ALomPlayerController::NAME_ReadyForInput);
 
+}
+
+void ALomPlayerController::HandleExternalUIChange(bool bIsOpening)
+{
+	if (bIsOpening)
+	{
+		ReleaseHeldInput();
+	}
+}
+
+void ALomPlayerController::ReleaseHeldInput()
+{
+	// Enhanced Input forgets held keys (BP IA_* bindings get Completed).
+	FlushPressedKeys();
+
+	// GAS input: makes WaitInputRelease fire, so TK ends through its normal path.
+	if (APawn* pawn = GetPawn())
+	{
+		if (ULomAbilitySystemComponent* asc = pawn->FindComponentByClass<ULomAbilitySystemComponent>())
+		{
+			asc->ReleaseAllHeldInputs();
+		}
+	}
 }

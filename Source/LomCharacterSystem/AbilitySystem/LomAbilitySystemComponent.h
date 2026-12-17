@@ -25,6 +25,11 @@ public:
 	UFUNCTION(BlueprintCallable)
 	void ReleaseInputWithTag(FGameplayTag InputTag);
 
+	// Releases every ability input that is still held (WaitInputRelease fires as usual).
+	// Used when the game never gets the key-up, e.g. the Steam overlay takes the input.
+	UFUNCTION(BlueprintCallable)
+	void ReleaseAllHeldInputs();
+
 	virtual void InitAbilityActorInfo(AActor* InOwnerActor, AActor* InAvatarActor) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 protected:

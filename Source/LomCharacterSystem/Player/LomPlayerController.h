@@ -23,4 +23,12 @@ public:
 	
 	
 	void GameModeLoadCompleted();
+
+private:
+	// The Steam overlay (Shift+Tab) eats key-ups without taking window focus away,
+	// so held abilities (telekinesis, charged throw) never get their release.
+	void HandleExternalUIChange(bool bIsOpening);
+	void ReleaseHeldInput();
+
+	FDelegateHandle ExternalUIChangeHandle;
 };

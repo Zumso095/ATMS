@@ -43,6 +43,19 @@ void ULomAbilitySystemComponent::ReleaseInputWithTag(FGameplayTag InputTag)
 	}
 }
 
+void ULomAbilitySystemComponent::ReleaseAllHeldInputs()
+{
+	ABILITYLIST_SCOPE_LOCK();
+	for (FGameplayAbilitySpec& item : ActivatableAbilities.Items)
+	{
+		if (item.Ability && item.InputPressed)
+		{
+			item.InputPressed = false;
+			AbilitySpecInputReleased(item);
+		}
+	}
+}
+
 void ULomAbilitySystemComponent::AbilitySpecInputPressed(FGameplayAbilitySpec& Spec)
 {
 	Super::AbilitySpecInputPressed(Spec);
