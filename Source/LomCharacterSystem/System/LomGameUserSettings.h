@@ -168,6 +168,7 @@ private:
 	};
 
 	void RefreshVolumes();
+	void OnWorldBeginTearDown(UWorld* World);
 	void OnMapLoaded(UWorld* World);
 	TMap<FString, float> PlayerVolumes;
 	TMap<FString, FVoiceOutput> Outputs;
