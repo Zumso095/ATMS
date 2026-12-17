@@ -18,6 +18,10 @@ class LOMCHARACTERSYSTEM_API ULomGameFunctionLibrary : public UBlueprintFunction
 	
 public:
 
+	/** Copies a non-empty room code without changing its formatting. */
+	UFUNCTION(BlueprintCallable, Category = "Lom|Lobby")
+	static bool CopyRoomCodeToClipboard(const FText& RoomCode);
+
 	//Difficulty System
 	UFUNCTION(BlueprintCallable, meta = (WorldContext = "WorldContextObject"))
 	static float GetGameDifficultyCoefficient(const UObject* WorldContextObject,float Level);

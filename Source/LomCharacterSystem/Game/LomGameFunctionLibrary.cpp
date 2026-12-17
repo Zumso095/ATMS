@@ -6,6 +6,21 @@
 #include "AbilitySystemComponent.h"
 #include "GameplayAbilitySpec.h"
 #include "Game/GameDifficultySystem/LomGameDifficultyComponent.h"
+#include "HAL/PlatformApplicationMisc.h"
+
+bool ULomGameFunctionLibrary::CopyRoomCodeToClipboard(const FText& RoomCode)
+{
+	if (RoomCode.IsEmptyOrWhitespace() || IsRunningDedicatedServer())
+	{
+		return false;
+	}
+
+	const FString Code = RoomCode.ToString();
+	FPlatformApplicationMisc::ClipboardCopy(*Code);
+	FString CopiedCode;
+	FPlatformApplicationMisc::ClipboardPaste(CopiedCode);
+	return CopiedCode.Equals(Code, ESearchCase::CaseSensitive);
+}
 
 float ULomGameFunctionLibrary::GetGameDifficultyCoefficient(const UObject* WorldContextObject, float Level)
 {
