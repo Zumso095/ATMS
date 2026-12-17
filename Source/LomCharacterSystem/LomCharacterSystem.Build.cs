@@ -39,6 +39,7 @@ public class LomCharacterSystem : ModuleRules
             "OnlineSubsystem",
             "OnlineSubsystemUtils",
             "AudioMixer",
+            "ApplicationCore",
             "SignalProcessing",
             "Slate",
             "SlateCore",
