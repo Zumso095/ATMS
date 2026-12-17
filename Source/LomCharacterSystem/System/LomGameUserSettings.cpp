@@ -15,8 +15,12 @@
 #include "Components/AudioComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/UObjectIterator.h"
+#include "VoipListenerSynthComponent.h"
 
+DEFINE_LOG_CATEGORY_STATIC(LogLomVoiceMix, Log, All);
 
 namespace
 {
@@ -206,11 +210,13 @@ void ULomVoiceMixSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		Settings->OnVoiceVolumeChanged.AddUObject(this, &ThisClass::RefreshVolumes);
 	}
+	FWorldDelegates::OnWorldBeginTearDown.AddUObject(this, &ThisClass::OnWorldBeginTearDown);
 	FCoreUObjectDelegates::PostLoadMapWithWorld.AddUObject(this, &ThisClass::OnMapLoaded);
 }
 
 void ULomVoiceMixSubsystem::Deinitialize()
 {
+	FWorldDelegates::OnWorldBeginTearDown.RemoveAll(this);
 	FCoreUObjectDelegates::PostLoadMapWithWorld.RemoveAll(this);
 	if (Settings.IsValid())
 	{
@@ -219,6 +225,72 @@ void ULomVoiceMixSubsystem::Deinitialize()
 	Outputs.Reset();
 	PlayerVolumes.Reset();
 	Super::Deinitialize();
+}
+
+void ULomVoiceMixSubsystem::OnWorldBeginTearDown(UWorld* World)
+{
+	if (!World || World->GetGameInstance() != GetGameInstance() || World->GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	// OSS creates transient listeners without an owning actor. Its post-load reset runs
+	// after the old scene has been released, including on the first leg of seamless travel.
+	TArray<TWeakObjectPtr<UVoipListenerSynthComponent>> Listeners;
+	for (TObjectIterator<UVoipListenerSynthComponent> It; It; ++It)
+	{
+		UVoipListenerSynthComponent* Listener = *It;
+		if (IsValid(Listener) && Listener->GetOuter() == GetTransientPackage()
+			&& Listener->IsRegistered() && Listener->GetWorld() == World)
+		{
+			Listeners.Add(Listener);
+		}
+	}
+
+	int32 RemovedOutputs = 0;
+	for (auto It = Outputs.CreateIterator(); It; ++It)
+	{
+		const UAudioComponent* Audio = It.Value().Audio.Get();
+		if (!Audio || Audio->GetWorld() == World)
+		{
+			It.RemoveCurrent();
+			++RemovedOutputs;
+		}
+	}
+
+	int32 ReleasedListeners = 0;
+	int32 UnregisteredAudio = 0;
+	for (const TWeakObjectPtr<UVoipListenerSynthComponent>& WeakListener : Listeners)
+	{
+		UVoipListenerSynthComponent* Listener = WeakListener.Get();
+		if (!Listener || Listener->IsBeingDestroyed() || !Listener->IsRegistered() || Listener->GetWorld() != World)
+		{
+			continue;
+		}
+
+		UAudioComponent* Audio = Listener->GetAudioComponent();
+		if (IsValid(Audio) && Audio->IsRegistered() && Audio->GetWorld() != World)
+		{
+			UE_LOG(LogLomVoiceMix, Warning, TEXT("Skipping VOIP listener %s with audio registered in a different world"),
+				*Listener->GetName());
+			continue;
+		}
+
+		Listener->Stop();
+		if (IsValid(Audio) && Audio->IsRegistered())
+		{
+			Audio->UnregisterComponent();
+			++UnregisteredAudio;
+		}
+
+		// DestroyComponent unregisters the synth and invalidates the OSS weak reference.
+		// Leave packet stream shutdown to the listener's own destruction path.
+		Listener->DestroyComponent();
+		++ReleasedListeners;
+	}
+
+	UE_LOG(LogLomVoiceMix, Log, TEXT("VOIP teardown | World=%s Listeners=%d Audio=%d Outputs=%d"),
+		*World->GetName(), ReleasedListeners, UnregisteredAudio, RemovedOutputs);
 }
 
 void ULomVoiceMixSubsystem::OnMapLoaded(UWorld* World)
