@@ -118,6 +118,10 @@ struct FFMODOcclusionDetails
     /** Max walls counted per ray (each extra wall costs one more trace). <= 0 uses default (4). */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FMOD|Occlusion", meta = (EditCondition = "bEnableOcclusion", ClampMin = "1", ClampMax = "8"))
     int32 MaxOcclusionWalls;
+    /** Linear wall scale for sound designers: ray value = Walls / MaxOcclusionWalls (OcclusionPerWall is ignored).
+     *  MaxOcclusionWalls 4 -> 1 wall 0.25, 2 walls 0.5, 3 walls 0.75, 4+ walls 1.0. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FMOD|Occlusion", meta = (EditCondition = "bEnableOcclusion"))
+    bool bLinearWallOcclusion;
 
     FFMODOcclusionDetails()
         : bEnableOcclusion(false)
@@ -129,6 +133,7 @@ struct FFMODOcclusionDetails
         , OcclusionUpdateInterval(0.1f)
         , OcclusionPerWall(0.5f)
         , MaxOcclusionWalls(4)
+        , bLinearWallOcclusion(false)
     {}
 };
 

@@ -12,6 +12,8 @@
 #include "Misc/ScopeLock.h"
 #include "Components/BillboardComponent.h"
 #include "Components/PrimitiveComponent.h" // ATMS patch: multi-wall occlusion
+#include "HAL/IConsoleManager.h"          // ATMS patch: occlusion debug
+#include "DrawDebugHelpers.h"             // ATMS patch: occlusion debug
 #if WITH_EDITORONLY_DATA
 #include "Engine/Texture2D.h"
 #endif
@@ -290,9 +292,20 @@ void UFMODAudioComponent::UpdateAttenuation()
     }
 }
 
+// ATMS patch: occlusion debug. fmod.OcclusionDebug 1 = draw rays + value for every occluded FMOD component,
+// 2 = also print the event name and the per-ray wall counts. Not available in Shipping.
+#if ENABLE_DRAW_DEBUG
+static TAutoConsoleVariable<int32> CVarFMODOcclusionDebug(
+    TEXT("fmod.OcclusionDebug"),
+    0,
+    TEXT("ATMS: draw FMOD occlusion rays. 0 = off, 1 = rays + value, 2 = + event name and walls per ray.\n")
+    TEXT("Ray colours: green = free, yellow = 1 wall, orange = 2, red = 3+. Dots = wall hits."),
+    ECVF_Cheat);
+#endif
+
 // ATMS patch: graded occlusion. Casts a center ray plus a ring of offset rays from the source to the
-// nearest listener; each ray scores 1 - (1 - OcclusionPerWall)^Walls, the Occlusion parameter is the average
-// over rays, smoothed over time in Tick.
+// nearest listener; each ray scores 1 - (1 - OcclusionPerWall)^Walls (or Walls / MaxWalls in linear mode),
+// the Occlusion parameter is the average over rays, smoothed over time in Tick.
 void UFMODAudioComponent::UpdateOcclusionTarget()
 {
     UWorld *World = GetWorld();
@@ -321,6 +334,13 @@ void UFMODAudioComponent::UpdateOcclusionTarget()
 
     const float PerWall = OcclusionDetails.OcclusionPerWall > 0.0f ? FMath::Min(OcclusionDetails.OcclusionPerWall, 1.0f) : 0.5f;
     const int32 MaxWalls = OcclusionDetails.MaxOcclusionWalls > 0 ? FMath::Clamp(OcclusionDetails.MaxOcclusionWalls, 1, 8) : 4;
+    const bool bLinear = OcclusionDetails.bLinearWallOcclusion;
+
+#if ENABLE_DRAW_DEBUG
+    const int32 DebugMode = CVarFMODOcclusionDebug.GetValueOnGameThread();
+    const float DebugDuration = Interval * 1.1f; // keep lines on screen until the next trace
+    FString DebugWalls;
+#endif
 
     // Counts walls between Start and End: after each hit the hit component is ignored and the ray is traced again.
     // Limitation: one mesh that forms several walls (e.g. a whole room as one static mesh) counts as one wall.
@@ -332,12 +352,30 @@ void UFMODAudioComponent::UpdateOcclusionTarget()
         while (Walls < MaxWalls && World->LineTraceSingleByChannel(Hit, Start, End, Channel, RayParams))
         {
             ++Walls;
+#if ENABLE_DRAW_DEBUG
+            if (DebugMode > 0)
+            {
+                DrawDebugPoint(World, Hit.ImpactPoint, 8.0f, FColor::Red, false, DebugDuration);
+            }
+#endif
             UPrimitiveComponent *HitComp = Hit.GetComponent();
             if (!HitComp)
             {
                 break;
             }
             RayParams.AddIgnoredComponent(HitComp);
+        }
+#if ENABLE_DRAW_DEBUG
+        if (DebugMode > 0)
+        {
+            const FColor RayColor = Walls == 0 ? FColor::Green : Walls == 1 ? FColor::Yellow : Walls == 2 ? FColor(255, 128, 0) : FColor::Red;
+            DrawDebugLine(World, Start, End, RayColor, false, DebugDuration, 0, 1.0f);
+            DebugWalls += FString::Printf(TEXT("%s%d"), DebugWalls.IsEmpty() ? TEXT("") : TEXT(","), Walls);
+        }
+#endif
+        if (bLinear)
+        {
+            return static_cast<float>(Walls) / static_cast<float>(MaxWalls);
         }
         return 1.0f - FMath::Pow(1.0f - PerWall, static_cast<float>(Walls));
     };
@@ -370,6 +408,19 @@ void UFMODAudioComponent::UpdateOcclusionTarget()
     const int32 TotalRays = Dir.IsNearlyZero() ? 1 : NumRays;
     OcclusionTarget = Blocked / static_cast<float>(TotalRays);
     wasOccluded = OcclusionTarget > 0.0f;
+
+#if ENABLE_DRAW_DEBUG
+    if (DebugMode > 0)
+    {
+        FString Text = FString::Printf(TEXT("Occ %.2f -> %.2f%s"), OcclusionCurrent, OcclusionTarget, bLinear ? TEXT(" lin") : TEXT(""));
+        if (DebugMode > 1)
+        {
+            Text = FString::Printf(TEXT("%s\n%s\nwalls [%s]"), *GetNameSafe(Event), *Text, *DebugWalls);
+        }
+        DrawDebugString(World, Source + FVector(0.0f, 0.0f, 40.0f), Text, nullptr,
+            OcclusionTarget <= 0.0f ? FColor::Green : FColor::Yellow, DebugDuration, true, 1.2f);
+    }
+#endif
 
     if (!bOcclusionInitialized)
     {
