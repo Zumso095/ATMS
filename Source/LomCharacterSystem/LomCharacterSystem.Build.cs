@@ -35,6 +35,7 @@ public class LomCharacterSystem : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+            "CoreOnline",
             "Slate",
             "SlateCore",
             "Niagara",

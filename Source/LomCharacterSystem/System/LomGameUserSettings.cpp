@@ -11,6 +11,11 @@
 #include "GameFramework/PlayerController.h"
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerState.h"
+#include "Components/AudioComponent.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "UObject/UObjectGlobals.h"
 
 
 namespace
@@ -65,6 +70,8 @@ namespace
 void ULomGameUserSettings::ApplyNonResolutionSettings()
 {
 	Super::ApplyNonResolutionSettings();
+	OnVoiceVolumeChanged.Broadcast();
+	OnPushToTalkChanged.Broadcast();
 	ApplyMotionBlurSettings();
     ApplyAidioSettings();
 
@@ -109,6 +116,25 @@ void ULomGameUserSettings::SetUIVolume(float Volume)
 	UIVolume = Volume;
 
     ApplySingleBusVolume(TEXT("bus:/MASTER/UI"), UIVolume);
+}
+
+void ULomGameUserSettings::SetVoiceChatVolume(float Volume)
+{
+	const float NewVolume = FMath::Clamp(Volume, 0.f, 1.f);
+	if (VoiceChatVolume != NewVolume)
+	{
+		VoiceChatVolume = NewVolume;
+		OnVoiceVolumeChanged.Broadcast();
+	}
+}
+
+void ULomGameUserSettings::SetPushToTalkEnabled(bool bEnabled)
+{
+	if (bPushToTalkEnabled != bEnabled)
+	{
+		bPushToTalkEnabled = bEnabled;
+		OnPushToTalkChanged.Broadcast();
+	}
 }
 
 void ULomGameUserSettings::ApplyFieldOfView(APlayerController* PlayerController) const
@@ -160,6 +186,106 @@ void ULomGameUserSettings::ApplyMotionBlurSettings()
 	if (IConsoleVariable* MotionBlurQuality = IConsoleManager::Get().FindConsoleVariable(TEXT("r.MotionBlurQuality")))
 	{
 		MotionBlurQuality->Set(bMotionBlurEnabled ? 3 : 0, ECVF_SetByGameSetting);
+	}
+}
+
+namespace
+{
+	FString VoicePlayerKey(const APlayerState* Speaker)
+	{
+		return IsValid(Speaker) && Speaker->GetUniqueId().IsValid()
+			? Speaker->GetUniqueId().ToString() : FString();
+	}
+}
+
+void ULomVoiceMixSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	Settings = Cast<ULomGameUserSettings>(GEngine->GetGameUserSettings());
+	if (Settings.IsValid())
+	{
+		Settings->OnVoiceVolumeChanged.AddUObject(this, &ThisClass::RefreshVolumes);
+	}
+	FCoreUObjectDelegates::PostLoadMapWithWorld.AddUObject(this, &ThisClass::OnMapLoaded);
+}
+
+void ULomVoiceMixSubsystem::Deinitialize()
+{
+	FCoreUObjectDelegates::PostLoadMapWithWorld.RemoveAll(this);
+	if (Settings.IsValid())
+	{
+		Settings->OnVoiceVolumeChanged.RemoveAll(this);
+	}
+	Outputs.Reset();
+	PlayerVolumes.Reset();
+	Super::Deinitialize();
+}
+
+void ULomVoiceMixSubsystem::OnMapLoaded(UWorld* World)
+{
+	// Returning to the offline menu ends the session. Lobby and match are networked.
+	if (World && World->GetGameInstance() == GetGameInstance() && World->GetNetMode() == NM_Standalone)
+	{
+		Outputs.Reset();
+		PlayerVolumes.Reset();
+	}
+}
+
+float ULomVoiceMixSubsystem::GetPlayerVoiceVolume(APlayerState* Speaker) const
+{
+	const float* Value = PlayerVolumes.Find(VoicePlayerKey(Speaker));
+	return Value ? *Value : 1.f;
+}
+
+void ULomVoiceMixSubsystem::SetPlayerVoiceVolume(APlayerState* Speaker, float Multiplier)
+{
+	const FString Key = VoicePlayerKey(Speaker);
+	if (Key.IsEmpty())
+	{
+		return;
+	}
+	if (Multiplier == 1.f)
+	{
+		PlayerVolumes.Remove(Key);
+	}
+	else
+	{
+		PlayerVolumes.Add(Key, FMath::Clamp(Multiplier, 0.f, 2.f));
+	}
+	RefreshVolumes();
+}
+
+void ULomVoiceMixSubsystem::ResetPlayerVoiceVolume(APlayerState* Speaker)
+{
+	SetPlayerVoiceVolume(Speaker, 1.f);
+}
+
+void ULomVoiceMixSubsystem::ApplyTalkerVolume(APlayerState* Speaker, UAudioComponent* Audio, float BaseVolume)
+{
+	if (!IsValid(Audio))
+	{
+		return;
+	}
+	const FString Key = VoicePlayerKey(Speaker);
+	FVoiceOutput& Output = Outputs.FindOrAdd(Key);
+	Output.Audio = Audio;
+	Output.BaseVolume = FMath::Max(BaseVolume, 0.f);
+	RefreshVolumes();
+}
+
+void ULomVoiceMixSubsystem::RefreshVolumes()
+{
+	const float VoiceVolume = Settings.IsValid() ? Settings->GetVoiceChatVolume() : 1.0f;
+	for (auto It = Outputs.CreateIterator(); It; ++It)
+	{
+		UAudioComponent* Audio = It.Value().Audio.Get();
+		if (!Audio)
+		{
+			It.RemoveCurrent();
+			continue;
+		}
+		const float* PlayerVolume = PlayerVolumes.Find(It.Key());
+		Audio->SetVolumeMultiplier(It.Value().BaseVolume * VoiceVolume * (PlayerVolume ? *PlayerVolume : 1.f));
 	}
 }
 
