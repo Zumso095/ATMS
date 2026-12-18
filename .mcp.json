@@ -1,8 +1,9 @@
 {
   "mcpServers": {
     "unreal": {
-      "type": "http",
-      "url": "http://127.0.0.1:8000/mcp"
+      "type": "stdio",
+      "command": "py",
+      "args": ["-3", "-I", "-B", ".claude/skills/ue-mcp/mcp_dispatcher.py", "--stdio"]
     }
   }
 }

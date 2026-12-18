@@ -15,3 +15,4 @@
 | 2026-12-07 | Claude Code (Opus 5.5) | Читы, проверка: tp (MOVE_None → MOVE_Falling), ввод консоли UI-only без залипания клавиш, quest main/sideN/side + подсказка, fov через BP_FOVModifier | 94 | 218 | 132 528 | 12 442 326 | 64 244 | 12 639 316 |
 | 2026-12-07 | Claude Code (Opus 5.5) | Где +40 к цене при расчёте DNA (PriceModifier в B_J_DNAConfig, GetModifiedPrice в B_Pickupable), расход токенов | 11 | 28 | 33 034 | 853 265 | 3 800 | 890 127 |
 | 2026-12-15 | Claude Code (Opus 5.5) | Громкость звука удара B_Pickupable от силы удара (Δv = импульс/масса, GetHitVolume, Volume в PlayHitSound/MC, FMOD SetVolume после Play, HitDeltaVMax 900), PIE-ok | 63 | 140 | 98 624 | 7 329 960 | 38 813 | 7 467 537 |
+| 2026-12-18 | Codex | Два чата через Unreal MCP 5.8.4, проверка метаданных Blueprint | н/д | н/д | н/д | н/д | н/д | счётчик недоступен |
