@@ -60,7 +60,7 @@
 
 `OutlineQualityTag` заполняется при спавне в `SetDataFromItemDef` (только на сервере, после `RollDNA`) из `ItemOutlineQulityTag` в `B_J_SpecificData` (раньше поле называлось `ItemQulityTag`). Чтобы сменить подсветку во время игры, задавай `OutlineQualityTag` **на сервере**: клиенты получат значение репликацией, и новый цвет появится при следующем наведении (уже показанная обводка сама не перекрашивается). `B_J_MissionComponent` и `B_J_SabotageTarget` по-прежнему читают `ItemOutlineQulityTag` из ItemDef, переменная актора на них не влияет. Статус на 2026-12-09: скомпилировано и сохранено, в PIE не проверено.
 
-Порядок проверок: Commom → Rare → High|Priceless → Cart → запасная ветка.
+Порядок проверок: Commom → Rare → High|Priceless → Cart → Target → запасная ветка.
 
 | Тег `ItemOutlineQulityTag` | Stencil |
 |---|---|
@@ -68,7 +68,12 @@
 | `Jelly.Items.OutlineQuality.Rare` | 2 |
 | `Jelly.Items.OutlineQuality.High`, `Jelly.Items.OutlineQuality.Priceless` | 2 |
 | `Jelly.Items.OutlineQuality.Cart` (`ID_A_Cart`, `ID_A_Cart1`) | 4 |
+| `Jelly.Items.OutlineQuality.Target` (квестовая цель, ставится во время игры) | 5 |
 | любое другое, в том числе пустое | 1 (запасная ветка) |
+
+**Квестовые цели (stencil 5).** Тег Target в ItemDef не ставят: его выставляет на сервере `B_J_MissionComponent.MarkQuestTargets` при старте миссии через функцию предмета `MarkAsQuestTarget` (см. [Quests.md](Quests.md#подсветка-целей)). Цвет задаётся в `M_Outline_Inst` параметрами `LineColor_5` / `Color_5`. Параметр `LineColor_Target` к квестовым целям не относится: это цвет stencil 2, то есть Rare/High/Priceless. Статус на 2026-12-18: PIE-ok.
+
+**High снят с предметов (2026-12-18).** Тег `OutlineQuality.High` был только у `ID_A_Book3`, `ID_A_GoldBar2`, `ID_A_MoneyDollars`. Теперь у них поле пустое: обводка stencil 1, и в выбор квеста «Один предмет» они не попадают. Ветка High в `ShowOutline_J` осталась на случай, если тег вернут.
 
 Новую проверку ставь перед запасной веткой (в `else` последнего Branch), а не после записи другого stencil: так в 2026-12-09 проверка Cart стояла после ветки stencil 2 и тележка всегда получала 1. Дочерние классы не должны сами выставлять stencil после `Parent:ShowOutline_J`: `B_Pickupable_Cart` так перезаписывал его на 1, это убрано (2026-12-09, PIE-ok).
 

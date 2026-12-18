@@ -40,12 +40,10 @@ Payload — C++ `FAttributeChangedMessage {Instigator, Target, Magnitude}`.
 
 ## Завершение обучения
 
-`B_J_TutorialManager.FinishTutorial`: скрыть задачу → подсказка `FinishedText` → `MarkTutorialCompleted` (`TutorialState = Completed`) → сообщение `Jelly.Message.Tutorial.Finished` → `Delay(FinishDelay)` → **ServerTravel** (нода Advanced Sessions, как в `B_JellyGameMode`) на `FinishLevelName`. Если `FinishLevelName` пустое (`None`), перехода нет.
+`B_J_TutorialManager.FinishTutorial`: скрыть задачу → подсказка `FinishedText` → `MarkTutorialCompleted` (`TutorialState = Completed`) → сообщение `Jelly.Message.Tutorial.Finished` → `Delay(FinishDelay)` → **Open Level (by Name)** на `FinishLevelName`. Если `FinishLevelName` пустое (`None`), перехода нет.
 
 - `FinishLevelName` — имя или путь карты (например `rancho_with_props_final`). Карта должна быть в списке Maps to Include, иначе в сборке переход не сработает.
-- ServerTravel срабатывает только на сервере; в одиночной игре игрок и есть сервер.
-- Раньше здесь был `OpenLevel`: на listen-сервере он отключает клиентов, поэтому заменён (2026-12-16).
-- Seamless travel в PIE требует `net.AllowPIESeamlessTravel 1`, иначе проверяй в Standalone.
+- Обучение одиночное, поэтому переход — обычный `OpenLevel`, а не ServerTravel (16.12 ставили ServerTravel, 18.12 вернули `OpenLevel`). `OpenLevel` без `Options` открывает карту без сессии: если следующей карте нужна сессия (лобби для друзей), её надо создавать там.
 
 ## Подводные камни
 

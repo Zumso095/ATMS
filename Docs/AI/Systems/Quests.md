@@ -48,6 +48,21 @@
 
 Не сделано: фото (камера), достижения, условия провала.
 
+## Подсветка целей
+
+В конце `StartMission` (после `RecordNonDNAMission`) сервер вызывает `B_J_MissionComponent.MarkQuestTargets`. Функция смотрит только квесты, у которых `ListenChannel` равен `Jelly.Message.Quest.ItemDelivered` или `Jelly.Message.Quest.ObjectScanned` (сдача и сканирование), и собирает цели:
+
+- требование с `TargetActor` («Один предмет», «Кража») — подсвечивается сам актор, а для «Кражи» ещё и все предметы с тем же `ItemName` (через `B_J_QuestDef_MainSteal.ItemNameOf`), потому что засчитывается любой из них;
+- требование без `TargetActor` («Категория», «Сбор данных») — подсвечиваются предметы, у которых `Key` есть среди тегов: `Tags` из `B_J_SpecificData` плюс `ItemOutlineQulityTag`, сравнение не точное (`HasAnyTags`, `bExactMatch = false`). Это то же правило, по которому квест засчитывает сдачу и скан.
+
+Тележка (`OutlineQuality.Cart`) пропускается. Найденным `B_Pickupable` вызывается `MarkAsQuestTarget` → `OutlineQualityTag = Jelly.Items.OutlineQuality.Target` (реплицируется) → обводка stencil 5, см. [Items.md](Items.md#обводка-предмета-showoutline_j). Квесты DNA и саботажа не подсвечиваются.
+
+Ограничения: подсвечиваются только предметы, которые есть на уровне в момент старта миссии; после выполнения квеста тег Target не снимается.
+
+Если подсвечивается «чужой» предмет, проверь его категории: на 2026-12-18 у 201 из 407 `ID_A_*` в `B_J_SpecificData.Tags` несколько категорий (например, `ID_A_MicroWave`: Electronics, Food, Kitchen, Plant). Такой предмет и подсвечивается, и засчитывается по любой из них. В `DA_J_Side_Scan` пункт «Scan the electronics» использует тег `Category.Antiquity`.
+
+Статус на 2026-12-18: PIE-ok.
+
 ## Подводные камни
 
 - Новые квестовые DA — это Data Assets, созданные в сессии: перезапусти редактор перед сетевым PIE.

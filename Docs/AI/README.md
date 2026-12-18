@@ -18,7 +18,7 @@
 | [Systems/Inventory.md](Systems/Inventory.md) | Инвентарь на GAS: подбор, выбрасывание, tag stacks, делегаты для UI |
 | [Systems/GAS.md](Systems/GAS.md) | Изменение способности или атрибута: ASC, выдача и снятие, ввод, политики выполнения, отмена, эффекты и сетевое предсказание |
 | [Systems/DNA.md](Systems/DNA.md) | Типы DNA, генерация по DA_J_DNAConfig, сканер, новый DNA-пылесос |
-| [Systems/Quests.md](Systems/Quests.md) | Квесты миссии: главные и побочные, MissionComponent, точка сдачи, MVVM UI |
+| [Systems/Quests.md](Systems/Quests.md) | Квесты миссии: главные и побочные, MissionComponent, точка сдачи, подсветка целей, MVVM UI |
 | [Systems/Tutorial.md](Systems/Tutorial.md) | Обучение на A_MiniTutorial: шаги, триггеры, сообщения |
 | [Systems/Player.md](Systems/Player.md) | Скины игроков, имя, HUD-полосы, укрытие BP_Shelter |
 | [Systems/Animation.md](Systems/Animation.md) | AnimBP пришельца, слои анимаций гаджетов, присед через CrouchLocomotion |
