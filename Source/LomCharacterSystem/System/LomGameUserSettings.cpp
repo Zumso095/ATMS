@@ -142,6 +142,15 @@ void ULomGameUserSettings::SetVoiceChatVolume(float Volume)
 	}
 }
 
+void ULomGameUserSettings::SetVoiceChatEnabled(bool bEnabled)
+{
+	if (bVoiceChatEnabled == bEnabled) return;
+	bVoiceChatEnabled = bEnabled;
+	if (PreviewTarget.IsValid()) return;
+	OnVoiceVolumeChanged.Broadcast();
+	OnPushToTalkChanged.Broadcast();
+}
+
 void ULomGameUserSettings::SetPushToTalkEnabled(bool bEnabled)
 {
 	if (bPushToTalkEnabled != bEnabled)
@@ -225,6 +234,7 @@ void ULomGameUserSettings::CopyMenuValues(const ULomGameUserSettings& Source)
     UIVolume = Source.UIVolume;
     AmbienceVolume = Source.AmbienceVolume;
     VoiceChatVolume = Source.VoiceChatVolume;
+    bVoiceChatEnabled = Source.bVoiceChatEnabled;
     bPushToTalkEnabled = Source.bPushToTalkEnabled;
     FieldOfView = Source.FieldOfView;
 }
@@ -350,6 +360,7 @@ bool ULomSettingsMenu::HasPendingChanges() const
         || Live->GetFullscreenMode() != Draft->GetFullscreenMode()
         || Live->GetScreenResolution() != Draft->GetScreenResolution()
         || Live->PreviewChanged(*Draft) || Live->bPushToTalkEnabled != Draft->bPushToTalkEnabled
+        || Live->bVoiceChatEnabled != Draft->bVoiceChatEnabled
         || bOriginalHints != bPendingHints || MouseChanged()
         || Keys.ContainsByPredicate([](const FKeyEdit& Key){ return Key.Selected() != Key.Mapping.NewKey; }));
 }
@@ -404,6 +415,7 @@ void ULomSettingsMenu::ResetToDefaults()
     Draft->SetAmbienceVolume(1.f);
     Draft->SetUIVolume(1.f);
     Draft->SetVoiceChatVolume(1.f);
+    Draft->SetVoiceChatEnabled(true);
     Draft->SetPushToTalkEnabled(false);
     Draft->SetFieldOfView(90.f, GetOwningPlayer());
     bPendingHints = false;
@@ -552,7 +564,8 @@ void ULomSettingsMenu::ApplyChanges()
         || Live->GetScreenResolution() != Draft->GetScreenResolution();
     const bool Video = Live->VideoChanged(*Draft);
     const bool PushChanged = Live->bPushToTalkEnabled != Draft->bPushToTalkEnabled;
-    const bool SaveConfig = Display || Video || PushChanged || Live->PreviewChanged(*Draft);
+    const bool VoiceChanged = Live->bVoiceChatEnabled != Draft->bVoiceChatEnabled;
+    const bool SaveConfig = Display || Video || PushChanged || VoiceChanged || Live->PreviewChanged(*Draft);
     Live->VoicePreview.Reset();
     if (SaveConfig)
     {
@@ -562,7 +575,8 @@ void ULomSettingsMenu::ApplyChanges()
             Live->ApplyResolutionSettings(false);
             Live->ConfirmVideoMode();
         }
-        if (PushChanged) Live->OnPushToTalkChanged.Broadcast();
+        if (VoiceChanged) Live->OnVoiceVolumeChanged.Broadcast();
+        if (PushChanged || VoiceChanged) Live->OnPushToTalkChanged.Broadcast();
         if (Video) Live->ApplyMenuVideo();
     }
     const double AfterVideo = FPlatformTime::Seconds();
@@ -741,6 +755,7 @@ void ULomVoiceMixSubsystem::ApplyTalkerVolume(APlayerState* Speaker, UAudioCompo
 void ULomVoiceMixSubsystem::RefreshVolumes()
 {
 	const float VoiceVolume = Settings.IsValid() ? Settings->GetVoiceChatVolume() : 1.0f;
+	const bool bMuted = Settings.IsValid() && !Settings->IsVoiceChatEnabled();
 	for (auto It = Outputs.CreateIterator(); It; ++It)
 	{
 		UAudioComponent* Audio = It.Value().Audio.Get();
@@ -750,7 +765,7 @@ void ULomVoiceMixSubsystem::RefreshVolumes()
 			continue;
 		}
 		const float* PlayerVolume = PlayerVolumes.Find(It.Key());
-		Audio->SetVolumeMultiplier(It.Value().BaseVolume * VoiceVolume * (PlayerVolume ? *PlayerVolume : 1.f));
+		Audio->SetVolumeMultiplier(bMuted ? 0.f : It.Value().BaseVolume * VoiceVolume * (PlayerVolume ? *PlayerVolume : 1.f));
 	}
 }
 
