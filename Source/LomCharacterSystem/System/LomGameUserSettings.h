@@ -58,6 +58,9 @@ private:
 	float VoiceChatVolume = 1.0f;
 
 	UPROPERTY(Config)
+	bool bVoiceChatEnabled = true;
+
+	UPROPERTY(Config)
 	bool bPushToTalkEnabled = false;
 
 	UPROPERTY(Config)
@@ -95,11 +98,18 @@ public:
 	void SetVoiceChatVolume(float Volume);
 
 	UFUNCTION(BlueprintPure, Category="Voice")
+	bool IsVoiceChatEnabled() const { return bVoiceChatEnabled; }
+
+	UFUNCTION(BlueprintCallable, Category="Voice")
+	void SetVoiceChatEnabled(bool bEnabled);
+
+	UFUNCTION(BlueprintPure, Category="Voice")
 	bool IsPushToTalkEnabled() const { return bPushToTalkEnabled; }
 
 	UFUNCTION(BlueprintCallable, Category="Voice")
 	void SetPushToTalkEnabled(bool bEnabled);
 
+	// Reapply the local transmission mode when either voice setting changes.
 	UPROPERTY(BlueprintAssignable, Category="Voice")
 	FOnLomPushToTalkChanged OnPushToTalkChanged;
 
