@@ -5,6 +5,9 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameUserSettings.h"
 #include "Subsystems/GameInstanceSubsystem.h"
+#include "CommonActivatableWidget.h"
+#include "UserSettings/EnhancedInputUserSettings.h"
+#include "Framework/Commands/InputChord.h"
 #include "LomGameUserSettings.generated.h"
 
 /**
@@ -24,6 +27,14 @@ UCLASS(BlueprintType)
 class LOMCHARACTERSYSTEM_API ULomGameUserSettings : public UGameUserSettings
 {
 	GENERATED_BODY()
+	friend class ULomSettingsMenu;
+	void CopyMenuValues(const ULomGameUserSettings& Source);
+	bool VideoChanged(const ULomGameUserSettings& Other) const;
+	bool PreviewChanged(const ULomGameUserSettings& Other) const;
+	void RestorePreview(const ULomGameUserSettings& Previous, APlayerController* Player);
+	TWeakObjectPtr<ULomGameUserSettings> PreviewTarget;
+	TOptional<float> VoicePreview;
+	void ApplyMenuVideo();
 	
 
 private: 
@@ -78,7 +89,7 @@ public:
 	void SetUIVolume(float Volume);
 
 	UFUNCTION(BlueprintPure, Category="Voice")
-	float GetVoiceChatVolume() const { return FMath::Clamp(VoiceChatVolume, 0.f, 1.f); }
+	float GetVoiceChatVolume() const { return FMath::Clamp(VoicePreview.Get(VoiceChatVolume), 0.f, 1.f); }
 
 	UFUNCTION(BlueprintCallable, Category="Voice")
 	void SetVoiceChatVolume(float Volume);
@@ -136,6 +147,112 @@ private:
 
 
 
+};
+
+class ULomSettingsMenu;
+class UInputKeySelector;
+
+// Shared by the sections of a single menu. The screen owns the edit session.
+UCLASS(Abstract, Blueprintable)
+class LOMCHARACTERSYSTEM_API ULomSettingsSection : public UCommonActivatableWidget
+{
+    GENERATED_BODY()
+public:
+    UFUNCTION(BlueprintPure, Category="Settings")
+    ULomSettingsMenu* GetSettingsMenu() const;
+
+    UFUNCTION(BlueprintPure, Category="Settings")
+    ULomGameUserSettings* GetSettingsDraft() const;
+
+    UFUNCTION(BlueprintCallable, Category="Settings")
+    void NotifySettingsEdited();
+
+    UFUNCTION(BlueprintImplementableEvent, Category="Settings")
+    void RefreshSection();
+
+    UFUNCTION(BlueprintImplementableEvent, Category="Settings")
+    void CommitSection();
+
+    UFUNCTION(BlueprintCallable, Category="Settings")
+    void RegisterKeyRow(UUserWidget* Row, const FMapPlayerKeyArgs& Mapping, FKey DefaultKey);
+
+    UFUNCTION(BlueprintCallable, Category="Settings")
+    void InitializeMouse(UEnhancedInputUserSettings* Input, float Sensitivity, bool Inverted);
+
+    UFUNCTION(BlueprintCallable, Category="Settings")
+    void EditSensitivity(float Value);
+
+    UFUNCTION(BlueprintCallable, Category="Settings")
+    void EditInversion(bool Inverted);
+
+    UFUNCTION(BlueprintCallable, Category="Settings")
+    void EditHints(bool Hidden);
+
+    UFUNCTION(BlueprintPure, Category="Settings")
+    bool GetPendingHints() const;
+
+    UFUNCTION(BlueprintPure, Category="Settings")
+    float GetPendingSensitivity() const;
+
+    UFUNCTION(BlueprintPure, Category="Settings")
+    bool GetPendingInversion() const;
+};
+
+UCLASS(Abstract, Blueprintable)
+class LOMCHARACTERSYSTEM_API ULomSettingsMenu : public UCommonActivatableWidget
+{
+    GENERATED_BODY()
+    friend class ULomSettingsSection;
+public:
+    UFUNCTION(BlueprintCallable, Category="Settings")
+    void ApplyChanges();
+
+    UFUNCTION(BlueprintCallable, Category="Settings")
+    void CancelChanges();
+
+    UFUNCTION(BlueprintCallable, Category="Settings")
+    void ResetToDefaults();
+
+    UFUNCTION(BlueprintPure, Category="Settings")
+    bool HasPendingChanges() const;
+
+protected:
+    virtual void NativeOnActivated() override;
+    virtual void NativeOnDeactivated() override;
+    virtual void NativeDestruct() override;
+
+private:
+    struct FKeyEdit
+    {
+        TWeakObjectPtr<UInputKeySelector> Selector;
+        FMapPlayerKeyArgs Mapping;
+        FKey DefaultKey;
+        FKey Selected() const;
+    };
+    TArray<FKeyEdit> Keys;
+    TWeakObjectPtr<UEnhancedInputUserSettings> InputSettings;
+
+    UPROPERTY(Transient)
+    TObjectPtr<ULomGameUserSettings> Draft;
+
+    ULomGameUserSettings* GetDraft();
+    void BeginEdit();
+    void RefreshSections();
+    void UpdateActions();
+    void ShowStatus(const FText& Text);
+    bool CommitKeys();
+    bool MouseChanged() const;
+    UFUNCTION()
+    void KeyEdited(FInputChord Chord);
+
+    float OriginalSensitivity = 1.f;
+    float PendingSensitivity = 1.f;
+    bool bOriginalInvert = false;
+    bool bPendingInvert = false;
+    bool bOriginalHints = false;
+    bool bPendingHints = false;
+    bool bEditing = false;
+    bool bRefreshing = false;
 };
 
 // Listener-local mix. Keep preferences across pawn changes and seamless travel.
