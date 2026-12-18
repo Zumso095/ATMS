@@ -1,14 +1,13 @@
-"""Compact client for the Unreal Editor MCP server (ATMS, UE 5.8, port 8001).
+"""Compact ATMS UE client. Run py -3 -I -B .claude/skills/ue-mcp/ue.py <command>."""
+import hashlib, json, os, sys, time, runpy
+from pathlib import Path
 
-Prints short output so as little as possible lands in Claude's context.
-Run with: python -I ue.py <command> ...   (see SKILL.md next to this file)
-"""
-import json, os, sys, time, urllib.request, urllib.error, tempfile
-
-URL = os.environ.get("UE_MCP_URL", "http://127.0.0.1:8001/mcp")
-PORT = URL.rsplit(":", 1)[1].split("/")[0]
-SIDF = os.path.join(tempfile.gettempdir(), f"ue_mcp_sid_{PORT}.txt")
-CATF = os.path.join(tempfile.gettempdir(), f"ue_mcp_catalog_{PORT}.json")
+bridge = runpy.run_path(str(Path(__file__).with_name('mcp_dispatcher.py')))
+CATF = bridge['ROOT'] / 'Saved' / 'ue_mcp_catalog.json'
+identity = (os.getenv('UE_MCP_CHAT_ID') or os.getenv('CODEX_THREAD_ID')
+            or os.getenv('CLAUDE_CODE_SESSION_ID') or 'shell-' + str(os.getppid()))
+chat = hashlib.sha256(identity.encode()).hexdigest()
+session = None
 
 ALIAS = {  # UE 5.8 toolset names (checked against the live ATMS editor 2026-11-30)
     "BP": "editor_toolset.toolsets.blueprint.BlueprintTools",
@@ -52,60 +51,31 @@ ALIAS = {  # UE 5.8 toolset names (checked against the live ATMS editor 2026-11-
 # Not in 5.8: STRUCT, ENUM, UNDO, WANIM, GA (ability graph tools), CON (console), INPUT, LIVE, CAP, EQS, unreal python API.
 
 
-def _post(body, sid=None, timeout=300):
-    h = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
-    if sid:
-        h["Mcp-Session-Id"] = sid
-    req = urllib.request.Request(URL, json.dumps(body).encode(), h)
-    r = urllib.request.urlopen(req, timeout=timeout)
-    return r.headers.get("Mcp-Session-Id"), r.read().decode("utf-8")
-
-
-def _new_session():
-    sid, _ = _post({"jsonrpc": "2.0", "id": 1, "method": "initialize",
-                    "params": {"protocolVersion": "2025-03-26", "capabilities": {},
-                               "clientInfo": {"name": "ue.py", "version": "1"}}}, timeout=20)
-    _post({"jsonrpc": "2.0", "method": "notifications/initialized"}, sid, timeout=20)
-    open(SIDF, "w").write(sid)
-    return sid
-
-
-def _sid():
-    try:
-        return open(SIDF).read().strip() or _new_session()
-    except OSError:
-        return _new_session()
-
-
 def top(name, args, timeout=300):
-    """Call a top-level MCP tool. Returns parsed value or {'__error': ...}."""
-    for attempt in range(2):
-        sid = _sid()
-        try:
-            _, t = _post({"jsonrpc": "2.0", "id": int(time.time() * 1000) % 10**9, "method": "tools/call",
-                          "params": {"name": name, "arguments": args}}, sid, timeout)
-        except urllib.error.HTTPError as e:
-            if attempt == 0 and e.code in (400, 404):  # stale session
-                _new_session(); continue
-            return {"__error": f"HTTP {e.code}"}
-        except urllib.error.URLError as e:
-            return {"__error": f"editor MCP not reachable ({e.reason}); in editor console run ModelContextProtocol.StartServer"}
-        j = json.loads(t)
-        if "error" in j:
-            msg = j["error"].get("message", "")
-            if attempt == 0 and "session" in msg.lower():
-                _new_session(); continue
-            return {"__error": msg}
-        res = j["result"]
-        txt = res["content"][0]["text"] if res.get("content") else ""
+    """Reuse the chat's dispatcher session without replaying failed writes."""
+    global session
+    try:
+        if not session:
+            bridge['ensure_server']()
+            session, raw = bridge['post'](dict(jsonrpc='2.0', id=1, method='atms/cli',
+                                              params=dict(identity=chat)))
+            if not session:
+                return {'__error': json.loads(raw)['error']['message']}
+        _, raw = bridge['post'](dict(jsonrpc='2.0', id=time.time_ns() % 1000000000,
+                                     method='tools/call', params=dict(name=name, arguments=args)),
+                                session, timeout)
+        j = json.loads(raw)
+        if 'error' in j:
+            return {'__error': j['error']['message']}
+        result = j['result']
+        txt = result['content'][0]['text'] if result.get('content') else ''
         try:
             out = json.loads(txt)
         except ValueError:
             out = txt
-        if res.get("isError"):
-            return {"__error": out}
-        return out
-    return {"__error": "session retry failed"}
+        return {'__error': out} if result.get('isError') else out
+    except (OSError, ValueError, KeyError) as exc:
+        return {'__error': str(exc)}
 
 
 def resolve(spec):
@@ -138,11 +108,7 @@ def call(spec, args=None, timeout=300):
             _wrap(args, t.get("inputSchema", {}).get("properties", {}))
     except Exception:
         pass
-    for _ in range(60):  # editor busy with a slow task -> nothing changed, wait and retry
-        r = top("call_tool", {"toolset_name": ts, "tool_name": tool, "arguments": args}, timeout)
-        if isinstance(r, dict) and "slow task" in str(r.get("__error", ""))[:120]:
-            time.sleep(3); continue
-        break
+    r = top("call_tool", {"toolset_name": ts, "tool_name": tool, "arguments": args}, timeout)
     if isinstance(r, dict) and set(r) == {"returnValue"}:
         r = r["returnValue"]
     return r
@@ -197,21 +163,15 @@ def catalog(refresh=False):
     names = list(dict.fromkeys(re.findall(r"^- ([\w.]+):", t if isinstance(t, str) else "", re.M)))
     names = [n for n in names if "." in n]
     cat = {}
-    for i in range(0, len(names), 10):
-        try:
-            d = top("describe_toolsets", {"toolset_names": names[i:i + 10], "include_schemas": True})
-        except Exception:
-            d = None
-        if isinstance(d, dict) and d.get("toolsets"):
-            cat.update(d["toolsets"])
-        else:  # UE 5.8: only describe_toolset (singular)
-            for n in names[i:i + 10]:
-                try:
-                    one = top("describe_toolset", {"toolset_name": n})
-                    cat[n] = one if isinstance(one, dict) else {"raw": one}
-                except Exception as e:
-                    cat[n] = {"error": str(e)[:200]}
-    json.dump(cat, open(CATF, "w", encoding="utf-8"), ensure_ascii=False)
+    for n in names:
+        one = top("describe_toolset", {"toolset_name": n})
+        if isinstance(one, dict) and 'tools' in one:
+            cat[n] = one
+    if cat and len(cat) == len(names):
+        CATF.parent.mkdir(exist_ok=True)
+        tmp = CATF.with_suffix(f'.{os.getpid()}.tmp')
+        tmp.write_text(json.dumps(cat, ensure_ascii=False), encoding='utf-8')
+        os.replace(tmp, CATF)
     return cat
 
 
@@ -243,7 +203,9 @@ def main(argv):
         print(__doc__); return
     cmd, rest = argv[0], argv[1:]
 
-    if cmd == "call":  # call BP.ListGraphs '{"blueprint":"/Game/..."}'
+    if cmd in ('review', 'resume'):
+        emit(top(cmd + '_blueprint', {'asset_path': rest[0]}), limit, raw)
+    elif cmd == "call":  # call BP.ListGraphs '{"blueprint":"/Game/..."}'
         args = load_args(rest[1] if len(rest) > 1 else "")
         emit(call(rest[0], args), limit, raw)
     elif cmd == "py":  # py file.py | py -c "code"
@@ -285,11 +247,12 @@ def main(argv):
         r = call("PY.search_symbols", {"pattern": rest[0], "max_results": int(rest[1]) if len(rest) > 1 else 15})
         for s in (r.get("symbols", []) if isinstance(r, dict) else []):
             print(s.get("qualified_name"), "::", s.get("signature", "")[:140])
-    elif cmd == "who":  # which editor answers on the port
-        import subprocess
-        ps = ("$c=Get-NetTCPConnection -LocalPort "+PORT+" -State Listen -ErrorAction SilentlyContinue;"
-              "if($c){(Get-CimInstance Win32_Process -Filter \"ProcessId=$($c[0].OwningProcess)\").CommandLine}else{'port "+PORT+" closed'}")
-        print(subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True).stdout.strip())
+    elif cmd == "who":
+        try:
+            print('Dispatcher:', bridge['ensure_server']())
+            print('ATMS:', bridge['locate_editor']())
+        except (OSError, ValueError) as exc:
+            print(exc)
     elif cmd == "refresh":
         print(len(catalog(refresh=True)), "toolsets cached")
     else:
