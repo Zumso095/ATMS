@@ -25,6 +25,7 @@
 | [Systems/Thermal.md](Systems/Thermal.md) | Гаджет-тепловизор: подсветка целей через Custom Depth, пост-процесс M_PP_Thermal, уровни и радиус, конфликт с обводкой |
 | [Systems/Revive.md](Systems/Revive.md) | Воскрешение товарища: BPC_J_Revive, анимация на коленях, блокировка через GE, голова в 1-м лице |
 | [Systems/Traps.md](Systems/Traps.md) | Ловушки: камера тревоги B_J_AlertCamera (обнаружение конус + трейс, таймеры, канал Camera) |
+| [Systems/Analytics.md](Systems/Analytics.md) | GameAnalytics: все события и их точный смысл, попытки и автозакрытие DNA, плейтайм, готовые воронки для сайта |
 | [Systems/Cheats.md](Systems/Cheats.md) | Консоль читов (F10) для контент-мейкеров: команды, сервер/клиент, подсказки, история, список предметов в DA_CheatItems, ограничения ссылок между плагинами |
 
 ## Как вести базу
