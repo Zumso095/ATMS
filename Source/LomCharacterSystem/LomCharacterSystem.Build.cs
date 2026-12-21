@@ -7,6 +7,9 @@ public class LomCharacterSystem : ModuleRules
 	public LomCharacterSystem(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+		// Stamp the module in UTC so every installation of this binary reports the same version.
+		string BuildStamp = System.DateTime.UtcNow.ToString("yyMMdd.HHmm", System.Globalization.CultureInfo.InvariantCulture);
+		PrivateDefinitions.Add("LOM_BUILD_STAMP=\"" + BuildStamp + "\"");
 		PublicIncludePaths.AddRange(new string[]
 		{
 			"LomCharacterSystem"
