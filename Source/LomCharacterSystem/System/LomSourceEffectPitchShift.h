@@ -67,6 +67,13 @@ private:
 	TUniquePtr<FChannel[]> Channels;
 	int32 NumChannels = 0;
 	FLomSourceEffectPitchShiftSettings Params;
+	bool bReceivedSettings = false;
+	void ApplySettings(const FLomSourceEffectPitchShiftSettings& Settings);
+#if !UE_BUILD_SHIPPING
+	bool bLoggedBypass = false;
+	bool bLoggedSignal = false;
+	int32 WarmupSamples = 0;
+#endif
 	void ResetModulation();
 	void UpdateModulation();
 	FRandomStream RandomStream;
@@ -86,6 +93,8 @@ class LOMCHARACTERSYSTEM_API ULomSourceEffectPitchShiftPreset : public USoundEff
 
 public:
 	EFFECT_PRESET_METHODS(LomSourceEffectPitchShift)
+
+	virtual void PostLoad() override;
 
 	UFUNCTION(BlueprintCallable, Category="Audio|Effects")
 	void SetSettings(const FLomSourceEffectPitchShiftSettings& InSettings);
