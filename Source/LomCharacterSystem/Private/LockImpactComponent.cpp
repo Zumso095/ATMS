@@ -50,15 +50,15 @@ void ULomLockImpactComponent::BeginPlay()
 	// Older placed actors can retain empty component overrides after a Blueprint upgrade.
 	if (!BodyMesh)
 	{
-		BodyMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Jelly/Items/Base/Door/Locks_etc/Zamok/sm_lock2.sm_lock2"));
+		BodyMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Jelly/Items/Base/Door/Locks_etc/Zamok/sm_lock2.sm_lock2"));
 	}
 	if (!ShackleMesh)
 	{
-		ShackleMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Jelly/Items/Base/Door/Locks_etc/Zamok/sm_lock2_001.sm_lock2_001"));
+		ShackleMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Jelly/Items/Base/Door/Locks_etc/Zamok/sm_lock2_001.sm_lock2_001"));
 	}
 	if (ImpactSparks.IsNull())
 	{
-		ImpactSparks = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/Jelly/Items/Base/Door/Locks_etc/Zamok/NS_LockImpactAmber.NS_LockImpactAmber")));
+		ImpactSparks = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/Game/Jelly/Items/Base/Door/Locks_etc/Zamok/NS_LockImpactAmber.NS_LockImpactAmber")));
 	}
 	if (HitSound.IsNull())
 	{

@@ -1,6 +1,6 @@
 import unreal
 for name in ['GE_J_Trap', 'GE_J_Health_Restoration', 'GE_J_BlockHealthRegen']:
-    cls = unreal.load_class(None, '/Jelly/Character/Ability/' + name + '.' + name + '_C')
+    cls = unreal.load_class(None, '/Game/Jelly/Character/Ability/' + name + '.' + name + '_C')
     if not cls:
         unreal.log_warning('HPDEBUG missing ' + name)
         continue
