@@ -4,10 +4,10 @@
 
 ## Иерархия
 
-`B_Grabbable` → `/Jelly/Items/Base/B_Pickupable` → дочерние (`B_Pickupable_Cart`, `B_J_DNATank`, `B_J_SaboatgeUseItem`, `B_J_NewDNAVacuumPickup`, …).
+`B_Grabbable` → `/Game/Jelly/Items/Base/B_Pickupable` → дочерние (`B_Pickupable_Cart`, `B_J_DNATank`, `B_J_SaboatgeUseItem`, `B_J_NewDNAVacuumPickup`, …).
 Двери `B_Pickupable_Door` (+ `_Twin`) — **не** наследники, это отдельный Actor на PhysicsConstraint.
 
-Данные предмета берутся из ItemDefinition (`ID_A_*` в `/AllienTookMyStaff/ItemsS`, `ID_J_*` в `/Jelly/Items`), фрагмент `B_J_SpecificData`: `ItemName`, `Tags` (категории `Jelly.Items.Category.*`, локации), `ItemQulityTag`, `Price`, `IsLoot`, `IsAddable`, `DNATypes`, физика.
+Данные предмета берутся из ItemDefinition (`ID_A_*` в `/Game/AllienTookMyStaff/ItemsS`, `ID_J_*` в `/Game/Jelly/Items`), фрагмент `B_J_SpecificData`: `ItemName`, `Tags` (категории `Jelly.Items.Category.*`, локации), `ItemQulityTag`, `Price`, `IsLoot`, `IsAddable`, `DNATypes`, физика.
 
 ## Физика из ItemDefinition
 
@@ -18,7 +18,7 @@
 
 ## Спавн предметов: `BP_J_ItemSpawner_New`
 
-`/Jelly/Items/BP_J_ItemSpawner_New` на `BeginPlay` (если `NeedToSpawn`) вызывает `Spawn`:
+`/Game/Jelly/Items/BP_J_ItemSpawner_New` на `BeginPlay` (если `NeedToSpawn`) вызывает `Spawn`:
 
 1. Случайный номер записи из `ST_SpawnInfo` сохраняется в `SpawnIndex`. Предмет (ItemDefinition) и трансформ берутся из одной записи.
 2. Класс актора берётся из фрагмента `B_InventoryFragment_PickUpData`, поле `PickupActorClass` (soft class). Если поле пустое или класс не наследник `B_Pickupable`, спавнится `B_Pickupable`.
@@ -32,15 +32,15 @@
 
 **Только сервер.** Спавнер стоит на уровне, поэтому его `BeginPlay` срабатывает и на клиентах. Событие `Spawn` начинается с `Switch Has Authority` (Remote никуда не подключён). Без этого клиент создавал свою локальную копию предмета вдобавок к реплицированной: двойной спавн. То же сделано в `BP_J_ShopSpawner` (событие `SpawnShopItems`). Новые спавнеры предметов делай так же. Статус на 2026-12-08: скомпилировано и сохранено, в PIE не проверено.
 
-На уровне rancho, кроме `BP_J_ItemSpawner_New`, стоят ещё 332 старых спавнера `/Jelly/Items/BP_J_ItemSpawner` (в списке актёров `ItemSpawner_C_*`, потому что `/Jelly/Items/ItemSpawner` — редиректор на него). В его событие `Spawn` 2026-12-08 тоже добавлен `Switch Has Authority`. Симптом без проверки: у клиента предметы разлетаются при спавне, потому что локальная копия и реплицированный предмет появляются в одной точке и расталкивают друг друга. Кроме того, у клиента остаются предметы, которых нет на сервере. Статус на 2026-12-08: проверено в PIE.
+На уровне rancho, кроме `BP_J_ItemSpawner_New`, стоят ещё 332 старых спавнера `/Game/Jelly/Items/BP_J_ItemSpawner` (в списке актёров `ItemSpawner_C_*`, потому что `/Game/Jelly/Items/ItemSpawner` — редиректор на него). В его событие `Spawn` 2026-12-08 тоже добавлен `Switch Has Authority`. Симптом без проверки: у клиента предметы разлетаются при спавне, потому что локальная копия и реплицированный предмет появляются в одной точке и расталкивают друг друга. Кроме того, у клиента остаются предметы, которых нет на сервере. Статус на 2026-12-08: проверено в PIE.
 
 **Меш по умолчанию = None.** Клиент получает меш через `OnRep_BaseMesh` → `ApplyMesh` (`AsyncLoadAsset`). Физика включается только после установки меша. Предметы приходят на клиент за много кадров. Раньше по умолчанию у `StaticMesh` стояла сфера движка диаметром 1 м с коллизией `BlockAllDynamic`, и она выталкивала уже упавших соседей. У клиента предметы разлетались, а на сервере лежали ровно. Клиент не исправлялся сам: в `OnComponentSleep` у предмета без владельца выключается тик SmoothSync, и спящий предмет не шлёт позицию. 2026-12-08 сфера заменена на None. Не возвращай сферу в компонент: без меша предмет просто невидим. Статус на 2026-12-08: проверено в PIE (Listen Server + клиент) вместе с `Switch Has Authority` в обоих спавнерах.
 
 ### Спавн по строковому пути и кук
 
-Ассеты Jelly не могут ссылаться на AllienTookMyStaff (`AssetReferenceRestrictions`), поэтому `ID_A_*` из Jelly загружают по строке: `MakeSoftClassPath("/AllienTookMyStaff/ItemsS/ID_X.ID_X_C")` → `ToSoftClassReference` → `LoadClassAssetBlocking` → Cast to `LomInventoryItemDefinition` class.
+Ассеты Jelly не могут ссылаться на AllienTookMyStaff (`AssetReferenceRestrictions`), поэтому `ID_A_*` из Jelly загружают по строке: `MakeSoftClassPath("/Game/AllienTookMyStaff/ItemsS/ID_X.ID_X_C")` → `ToSoftClassReference` → `LoadClassAssetBlocking` → Cast to `LomInventoryItemDefinition` class.
 
-**Кукер строку ссылкой не считает.** Если на ассет больше никто не ссылается (например, ID только что создан), он не попадёт в билд. В редакторе всё работает, а в билде загрузка вернёт пусто, Cast не пройдёт, и предмет молча не заспавнится. Поэтому `/AllienTookMyStaff/ItemsS` добавлена в `DirectoriesToAlwaysCook` в `Config/DefaultGame.ini`. Новые ассеты, которые грузятся по строке из другой папки, добавляй туда же. Проверка: файл есть в `Saved/Cooked/Windows/LomCharacterSystem/Plugins/...` после кука.
+**Кукер строку ссылкой не считает.** Если на ассет больше никто не ссылается (например, ID только что создан), он не попадёт в билд. В редакторе всё работает, а в билде загрузка вернёт пусто, Cast не пройдёт, и предмет молча не заспавнится. Поэтому `/Game/AllienTookMyStaff/ItemsS` добавлена в `DirectoriesToAlwaysCook` в `Config/DefaultGame.ini`. Новые ассеты, которые грузятся по строке из другой папки, добавляй туда же. Проверка: файл есть в `Saved/Cooked/Windows/LomCharacterSystem/Plugins/...` после кука.
 
 Пример: сбитый замок двери. В `B_Pickupable_Door` при третьем ударе (ветка `Register Lock Impact` = true, только сервер) функция `SpawnBrokenLockPickup` спавнит `B_Pickupable` с `ID_A_Lock` в точке компонента `Lock` и даёт импульс назад, к ударившему. Падающий визуальный обломок из C++ `LockImpactComponent` убран. Статус на 2026-12-15: в PIE работает, в билде без `DirectoriesToAlwaysCook` предмет не появлялся; после правки ini билд не перепроверен.
 
@@ -115,7 +115,7 @@
 
 **Мелкие предметы.** Предметы с наибольшим размером ≤ `SmallItemMaxSize` (40 см) игнорируют канал Pawn (`UpdatePawnCollision`): капсула проходит сквозь них, и встать на них нельзя.
 
-**Провал мелких предметов сквозь пол.** Причина в коллизии пола, а не в заморозке. У полов `SM_building_floor_*` (`/AllienTookMyStaff/Assets/Meshes_New/stylized_house/meshes/building/`) кроме 02, 03, 14 стоит `Use Complex As Simple`: физика сталкивается с треугольниками без толщины, и мелкий предмет, продавленный ниже поверхности, выталкивается вниз. У 04, 06, 08–13, 15 простой коллизии нет вовсе. Исправление: простая коллизия (коробки) и Collision Complexity = `Project Default`. Автоматическое convex-разбиение (8 оболочек) на этих плитах 20 см ломало коллизию для персонажа, поэтому было откачено. Коробки ставятся вручную.
+**Провал мелких предметов сквозь пол.** Причина в коллизии пола, а не в заморозке. У полов `SM_building_floor_*` (`/Game/AllienTookMyStaff/Assets/Meshes_New/stylized_house/meshes/building/`) кроме 02, 03, 14 стоит `Use Complex As Simple`: физика сталкивается с треугольниками без толщины, и мелкий предмет, продавленный ниже поверхности, выталкивается вниз. У 04, 06, 08–13, 15 простой коллизии нет вовсе. Исправление: простая коллизия (коробки) и Collision Complexity = `Project Default`. Автоматическое convex-разбиение (8 оболочек) на этих плитах 20 см ломало коллизию для персонажа, поэтому было откачено. Коробки ставятся вручную.
 
 Статус на 2026-12-08: BP сохранены, C++ собран. Заморозка и разморозка проверены в PIE (хост и клиент). Полы не исправлены.
 

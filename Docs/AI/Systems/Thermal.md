@@ -6,7 +6,7 @@
 
 ## Ключевые ассеты
 
-Всё лежит в `/Jelly/Items/Gadgets/Thermal/`.
+Всё лежит в `/Game/Jelly/Items/Gadgets/Thermal/`.
 
 | Ассет | Роль |
 |---|---|
@@ -15,8 +15,8 @@
 | `AbilitySet_J_Thermal` | Выдаёт `GA_J_Thermal` на вход `Jelly.Input.Snap` |
 | `GA_J_Thermal` | Логика: откат, уровень, поиск целей, включение пост-процесса |
 | `M_PP_Thermal` | Пост-процесс (After Tonemapping), одна Custom-нода с HLSL |
-| `/Jelly/UI/HUD/Gadgets/WBP_J_GadgetCooldown` | Радиальный индикатор отката поверх иконки гаджета |
-| `/Jelly/UI/HUD/Gadgets/M_UI_RadialCooldown` | UI-материал кольца (Custom HLSL) |
+| `/Game/Jelly/UI/HUD/Gadgets/WBP_J_GadgetCooldown` | Радиальный индикатор отката поверх иконки гаджета |
+| `/Game/Jelly/UI/HUD/Gadgets/M_UI_RadialCooldown` | UI-материал кольца (Custom HLSL) |
 
 ## Как работает
 
@@ -43,7 +43,7 @@
 **Окончание.** `EventOnEndAbility`: если эффект был включён у этого клиента (`bThermalActive`), вызывается `StopThermal`: остановить таймер, выключить Custom Depth, выставить вес blendable 0. Периодической рассылки для UI больше нет: индикатор сам считает время (см. ниже). `BroadcastCooldownUI` остался только в `EventAbilityAdded` и шлёт `Jelly.UI.AmmoUpdate` для старого HUD.
 
 **Индикатор отката (`WBP_J_GadgetCooldown`).**
-- Стоит в игровом HUD `/Jelly/UI/HUD/Gadgets/WBP_CurrentItemWidget` внутри `ScannerMotion`, по центру поверх `ScannerIcon` (кольцо 44 px).
+- Стоит в игровом HUD `/Game/Jelly/UI/HUD/Gadgets/WBP_CurrentItemWidget` внутри `ScannerMotion`, по центру поверх `ScannerIcon` (кольцо 44 px).
 - Сообщение `Jelly.UI.GadgetCooldown` передаётся в `ST_J_UI_INFO`: `Owner` = pawn, `AmmoCount` = `Duration`, `AmmoMax` = `Cooldown` (числа текстом). Виджет принимает его только если `Owner == GetOwningPlayerPawn`, иначе на listen-сервере хост видел бы чужой откат.
 - `StartCooldown` запоминает время начала. Дальше `UpdateView` на Tick: пока идёт эффект, оранжевое кольцо убывает за `Duration`; во время отката такое же оранжевое кольцо убывает за `Cooldown`. Цифра в центре — оставшиеся секунды. В конце кольцо 0.5 с мигает зелёным и гаснет, потом `StopCooldown` скрывает виджет.
 - Скрывается и при снятии гаджета: `WBP_CurrentItemWidget` вызывает `StopCooldown` в `OnItemUnequipped_Event` и `SlotEmpty`. При повторной экипировке `BroadcastCooldownResume` снова показывает кольцо с оставшимися секундами. Кольцо начинается с полного круга, а не с оставшейся доли.

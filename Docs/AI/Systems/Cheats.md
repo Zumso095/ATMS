@@ -8,14 +8,14 @@
 
 | Ассет | Роль |
 |---|---|
-| `/Jelly/Cheats/BPC_Cheats` | Компонент `Cheats` на `Allien_PlayerController` (реплицируется). Разбор и выполнение команд, RPC, списки предметов и hunter |
-| `/Jelly/Cheats/W_CheatConsole` | Окно консоли: лог, поле ввода, полупрозрачная подсказка `HintText`, история команд |
-| `/Jelly/Cheats/SG_CheatHistory` | SaveGame с историей команд. Слот `CheatHistory`, пользователь 0 → `Saved/SaveGames/CheatHistory.sav` |
-| `/Jelly/Cheats/PDA_J_CheatItems` | Класс-шаблон (Primary Data Asset) со списком `CheatItems`: массив **Soft Class** ссылок на `LomInventoryItemDefinition` |
-| `/AllienTookMyStaff/Cheats/DA_CheatItems` | Сам список предметов для спавна (на 2026-12-07 это 378 `ID_A_*` из `/AllienTookMyStaff/ItemsS`) |
+| `/Game/Jelly/Cheats/BPC_Cheats` | Компонент `Cheats` на `Allien_PlayerController` (реплицируется). Разбор и выполнение команд, RPC, списки предметов и hunter |
+| `/Game/Jelly/Cheats/W_CheatConsole` | Окно консоли: лог, поле ввода, полупрозрачная подсказка `HintText`, история команд |
+| `/Game/Jelly/Cheats/SG_CheatHistory` | SaveGame с историей команд. Слот `CheatHistory`, пользователь 0 → `Saved/SaveGames/CheatHistory.sav` |
+| `/Game/Jelly/Cheats/PDA_J_CheatItems` | Класс-шаблон (Primary Data Asset) со списком `CheatItems`: массив **Soft Class** ссылок на `LomInventoryItemDefinition` |
+| `/Game/AllienTookMyStaff/Cheats/DA_CheatItems` | Сам список предметов для спавна (на 2026-12-07 это 378 `ID_A_*` из `/Game/AllienTookMyStaff/ItemsS`) |
 | `Source/.../HealthAttributeSet.cpp` | Бессмертие: пока у ASC есть тег `Jelly.Cheats.Immortal`, отрицательные изменения Health отбрасываются. Так же с тегом `Jelly.Cheats.InfiniteMana` не уменьшается Mana (ментальная сила) |
 | `Source/.../StaminaAttributeSet.cpp` | Бесконечная выносливость: пока у ASC есть тег `Jelly.Cheats.InfiniteStamina`, Stamina не уменьшается |
-| `Config/DefaultGame.ini` | `+DirectoriesToAlwaysCook=(Path="/AllienTookMyStaff/Cheats")`, чтобы список попал в сборку |
+| `Config/DefaultGame.ini` | `+DirectoriesToAlwaysCook=(Path="/Game/AllienTookMyStaff/Cheats")`, чтобы список попал в сборку |
 
 ## Как работает
 
@@ -69,12 +69,12 @@
 
 ## Как добавить предметы в список спавна
 
-Открой `/AllienTookMyStaff/Cheats/DA_CheatItems` и добавь класс предмета в `CheatItems`. В `BPC_Cheats` ничего менять не нужно.
+Открой `/Game/AllienTookMyStaff/Cheats/DA_CheatItems` и добавь класс предмета в `CheatItems`. В `BPC_Cheats` ничего менять не нужно.
 
 ## Подводные камни
 
 - **Ошибки `illegally references ... (AssetValidator_AssetReferenceRestrictions)`.**
-  - Причина: в проекте включено правило, что Game Feature плагин ссылается только на плагины из своих зависимостей. AllienTookMyStaff зависит от Jelly, а не наоборот.
+  - Причина: в проекте включено правило, что Game Feature плагин ссылается только на плагины из своих зависимостей. AllienTookMyStaff зависит от Jelly, а не наоборот. С 22.12.2026 весь этот контент лежит в `/Game`, поэтому ограничение между Jelly и AllienTookMyStaff больше не действует.
   - Как избежать: в ассетах Jelly не держать ссылки, даже мягкие, на контент AllienTookMyStaff. Данные класть в AllienTookMyStaff и загружать по текстовому пути.
 - **Список предметов должен быть Soft Class, а не Soft Object.** Soft Object на Blueprint-предмет указывает на сам Blueprint, а в собранной игре его нет.
 - **Предмет не попадёт в сборку, если на него никто не ссылается.** В сборку идут карты из `MapsToCook` и то, на что они ссылаются. Предметы, которых нет на картах, попадают в билд только через ссылки из `DA_CheatItems`, а сам он — через `DirectoriesToAlwaysCook`.

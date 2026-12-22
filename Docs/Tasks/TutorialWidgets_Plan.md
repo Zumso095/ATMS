@@ -30,7 +30,7 @@ W_J_TutorialPrompt (OnMessageReceived) → VM_J_TutorialPrompt.SetIcon / SetProm
 
 ## 2. ViewModel (контракт, только чтение)
 
-Все в `/Jelly/Tutorial/UI/`, родитель `MVVMViewModelBase`. Поля с пометкой FieldNotify можно привязывать в View Bindings.
+Все в `/Game/Jelly/Tutorial/UI/`, родитель `MVVMViewModelBase`. Поля с пометкой FieldNotify можно привязывать в View Bindings.
 
 ### VM_J_TutorialObjective — панель задачи (CreateInstance в W_J_TutorialObjective)
 
@@ -66,7 +66,7 @@ W_J_TutorialPrompt (OnMessageReceived) → VM_J_TutorialPrompt.SetIcon / SetProm
 
 Обязательные имена выделены **жирным**. Остальное можно перестраивать, если обязательные виджеты остаются переменными (`Is Variable`) и того же класса.
 
-### W_J_TutorialObjective (`/Jelly/Tutorial/`)
+### W_J_TutorialObjective (`/Game/Jelly/Tutorial/`)
 ```
 Border_Bg (Border)
 └ VBox (VerticalBox)
@@ -75,14 +75,14 @@ Border_Bg (Border)
 ```
 `VB_Conditions` должен остаться `PanelWidget` (VerticalBox / ScrollBox / WrapBox): графу нужны `ClearChildren`, `AddChild`, `GetChildrenCount`. В `VB_Conditions` не кладите ничего вручную: число детей сравнивается с числом условий.
 
-### W_J_TutorialConditionEntry (`/Jelly/Tutorial/UI/`, новый)
+### W_J_TutorialConditionEntry (`/Game/Jelly/Tutorial/UI/`, новый)
 ```
 HBox (HorizontalBox)
 ├ **TXT_Label** (TextBlock, слот Fill)        ← Label
 └ **TXT_Progress** (TextBlock, Padding.Left 16) ← Progress
 ```
 
-### W_J_TutorialPrompt (`/Jelly/Tutorial/`)
+### W_J_TutorialPrompt (`/Game/Jelly/Tutorial/`)
 ```
 Border_Bg (Border)
 └ HBox (HorizontalBox)
@@ -106,9 +106,9 @@ Border_Bg (Border)
 
 Пример: `Нажми <img id="Key_E"/>, чтобы поднять предмет.` + Shift+Enter + `Брось его в <accent>зону</> — ворота откроются.`
 
-Ассеты в `/Jelly/Tutorial/UI/`:
-- `DT_J_TutorialIcons` (строки `RichImageRow`, кисти 32×32): `Key_E` (текстура `/Jelly/Tutorial/UI/Icons/T_J_KeyIcon_0`), `Key_F`, `Mouse_L` (пока пустые). Новая иконка — новая строка, код не нужен.
-- Текстуры иконок клади в `/Jelly/Tutorial/UI/Icons/`. Ссылаться из Jelly на текстуры в AllienTookMyStaff нельзя (AssetReferenceRestrictions) — копируй их.
+Ассеты в `/Game/Jelly/Tutorial/UI/`:
+- `DT_J_TutorialIcons` (строки `RichImageRow`, кисти 32×32): `Key_E` (текстура `/Game/Jelly/Tutorial/UI/Icons/T_J_KeyIcon_0`), `Key_F`, `Mouse_L` (пока пустые). Новая иконка — новая строка, код не нужен.
+- Текстуры иконок клади в `/Game/Jelly/Tutorial/UI/Icons/`. Ссылаться из Jelly на текстуры в AllienTookMyStaff нельзя (AssetReferenceRestrictions) — копируй их.
 - `DT_J_TutorialTextStyles` (строки `RichTextStyleRow`): `Default` (Roboto Bold 20, белый, тень), `accent`, `key`. Имя строки = имя тега.
 - `B_J_TutorialImageDecorator`: наследник `RichTextBlockImageDecorator`, `ImageSet = DT_J_TutorialIcons`. Создан вручную в редакторе: декоратор, созданный через MCP (`BP.create`), не работал — `<img>` выводился сырым текстом.
 
@@ -157,7 +157,7 @@ Border_Bg (Border)
 
 ## 8. Проверка (PIE делает пользователь)
 
-Карта `/AllienTookMyStaff/Maps/A_MiniTutorial`:
+Карта `/Game/AllienTookMyStaff/Maps/A_MiniTutorial`:
 1. На старте видна задача первого шага, строки условий соответствуют `Conditions` шага, подсказка показана, иконка видна, если она задана у шага.
 2. Шаг с двумя условиями (например, Jump ×3 и Crouch ×1): счётчики растут `0/3 → 3/3`, выполненное условие меняет вид.
 3. Переход на шаг с другим числом условий: список перестраивается без дублей.

@@ -143,7 +143,7 @@ AddImpulse(...)
 
 Сервер получает уже уточнённый HitResult, поэтому серверная логика захвата не менялась.
 
-Нюанс: `/Jelly/Items/B_Grabbable` — это редирект, настоящий класс лежит в `/Jelly/Items/Base/B_Grabbable`. В фильтре класса указывать настоящий.
+Нюанс: `/Game/Jelly/Items/B_Grabbable` — это редирект, настоящий класс лежит в `/Game/Jelly/Items/Base/B_Grabbable`. В фильтре класса указывать настоящий.
 
 ## 9a. Оверлей Steam (Shift+Tab) не прерывал телекинез
 

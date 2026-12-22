@@ -14,7 +14,7 @@
 
 ## HUD-полосы здоровья / стамины / маны
 
-`/Jelly/UI/MainUI/WBP_StatProgressBarHealth / Stamina / Mana` внутри `W_J_GameHUD`.
+`/Game/Jelly/UI/MainUI/WBP_StatProgressBarHealth / Stamina / Mana` внутри `W_J_GameHUD`.
 
 - Значения читаются в **Tick** с текущей пешки (`GetFloatAttribute`), поэтому полосы сами работают после возрождения.
 - У стамины нет атрибута максимума — используется переменная виджета `MaxStamina` (100).
@@ -22,7 +22,7 @@
 
 ## Укрытие (шкаф) `BP_Shelter`
 
-`/Jelly/Items/Base/Shelter/BP_Shelter` (child `BP_J_Button`).
+`/Game/Jelly/Items/Base/Shelter/BP_Shelter` (child `BP_J_Button`).
 
 - Вход — `EventInteractServer`, выход — `OutServer` (из повторного E или из `GA_J_Interact`, когда `CH.CurrentShelter` задан).
 - При смерти и поимке персонаж сначала выходит из укрытия (`CH_Allien.LeaveShelter`).

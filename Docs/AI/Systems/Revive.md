@@ -10,11 +10,11 @@
 
 | Ассет | Роль |
 |---|---|
-| `/Jelly/Character/Ability/Interact/GA_J_Resapawn` | Способность на E. Каждые 0.1 с трассирует от камеры на 300 см, при попадании в `RespawnArea` тела вызывает `BeginRevive`, при промахе или отпускании E вызывает `EndRevive` |
-| `/Jelly/Character/BPC_J_Revive` | Компонент на каждом `CH_Allien`. Хранит состояние воскрешения **этого тела** и делает всё остальное |
-| `/Jelly/Character/Ability/Revive/GE_J_ReviveLock` | Infinite GE на воскрешающего: выдаёт тег `Input.Block.Movement`, блокирует способности с тегами `Jelly.Ability.Jump`, `Jelly.Ability.Crouch` |
-| `/Jelly/Alien2/Anim/AS_DailyLife_Grooming_ScrubbingKneel_01` | Анимация на коленях. Ретаргет с `SK_Mannequin` пака DailyLife через `/Jelly/Alien2/RTG_Manenquin_Alien` |
-| `/Jelly/Alien2/Animation/ABP_UnarmedAlien` | Слот `DefaultSlot` на всё тело и ослабление RigidBody на время слота (см. [Animation.md](Animation.md)) |
+| `/Game/Jelly/Character/Ability/Interact/GA_J_Resapawn` | Способность на E. Каждые 0.1 с трассирует от камеры на 300 см, при попадании в `RespawnArea` тела вызывает `BeginRevive`, при промахе или отпускании E вызывает `EndRevive` |
+| `/Game/Jelly/Character/BPC_J_Revive` | Компонент на каждом `CH_Allien`. Хранит состояние воскрешения **этого тела** и делает всё остальное |
+| `/Game/Jelly/Character/Ability/Revive/GE_J_ReviveLock` | Infinite GE на воскрешающего: выдаёт тег `Input.Block.Movement`, блокирует способности с тегами `Jelly.Ability.Jump`, `Jelly.Ability.Crouch` |
+| `/Game/Jelly/Alien2/Anim/AS_DailyLife_Grooming_ScrubbingKneel_01` | Анимация на коленях. Ретаргет с `SK_Mannequin` пака DailyLife через `/Game/Jelly/Alien2/RTG_Manenquin_Alien` |
+| `/Game/Jelly/Alien2/Animation/ABP_UnarmedAlien` | Слот `DefaultSlot` на всё тело и ослабление RigidBody на время слота (см. [Animation.md](Animation.md)) |
 
 ## Как работает
 

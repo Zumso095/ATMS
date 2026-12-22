@@ -175,12 +175,12 @@
 
 | Ассет | Роль |
 |---|---|
-| `/Jelly/Game/GameInstanceAllien` | Вся логика: инициализация, попытки, защита от повторов (`SendDesignEventOnce`), плейтайм |
-| `/Jelly/Game/SG_J_Analytics` | Локальное сохранение, слот `Analytics`. `AttemptState`: 0 — ждёт раунда, 1 — раунд идёт или прерван, 2 — завершён |
-| `/Jelly/Game/GameStateAllien` | `AnalyticsOnMapEntered`: лобби по имени карты, уровень по наличию `B_J_MissionStarter` |
-| `/Jelly/Quests/B_J_MissionComponent` | `GetMainQuotaPercent` и `ReportQuotaAnalytics` при обновлении квестов |
-| `/Jelly/Character/Allien_PlayerController` | `Client_RecordRunEnd` → раунд завершён |
-| `/Jelly/Tutorial/B_J_TutorialManager`, `WBP_MainMenuScreen` | События обучения и меню |
+| `/Game/Jelly/Game/GameInstanceAllien` | Вся логика: инициализация, попытки, защита от повторов (`SendDesignEventOnce`), плейтайм |
+| `/Game/Jelly/Game/SG_J_Analytics` | Локальное сохранение, слот `Analytics`. `AttemptState`: 0 — ждёт раунда, 1 — раунд идёт или прерван, 2 — завершён |
+| `/Game/Jelly/Game/GameStateAllien` | `AnalyticsOnMapEntered`: лобби по имени карты, уровень по наличию `B_J_MissionStarter` |
+| `/Game/Jelly/Quests/B_J_MissionComponent` | `GetMainQuotaPercent` и `ReportQuotaAnalytics` при обновлении квестов |
+| `/Game/Jelly/Character/Allien_PlayerController` | `Client_RecordRunEnd` → раунд завершён |
+| `/Game/Jelly/Tutorial/B_J_TutorialManager`, `WBP_MainMenuScreen` | События обучения и меню |
 
 Подводные камни:
 - Если переименовать карту лобби или убрать `B_J_MissionStarter` с уровня, `funnel:lobby` или `funnel:level` перестанут отправляться.

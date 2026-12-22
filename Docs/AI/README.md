@@ -3,7 +3,7 @@
 Заметки для команды и для ИИ-ассистентов: как устроен проект, почему сделано именно так и на какие грабли уже наступали.
 Порядок поиска описан в [AGENTS.md](../../AGENTS.md#база-знаний). Например, при ошибке броска у клиента начни с раздела о броске в заметке о телекинезе. К заметке о предметах переходи, если вопрос касается настроек самого предмета.
 
-Проект: Unreal Engine 5.8, `LomCharacterSystem.uproject`. Основной контент лежит в `/Jelly/...` (плагин/маунт), общие ассеты в `/Game/...`. Геймплей построен на GAS (Gameplay Ability System), большая часть логики — Blueprint.
+Проект: Unreal Engine 5.8, `LomCharacterSystem.uproject`. Основной контент лежит в `/Game/Jelly/...` и `/Game/AllienTookMyStaff/...` (папки `Content/`), общие ассеты — рядом в `/Game/...`. С 22.12.2026 в одноимённых плагинах остались только `GameFeatureData`, см. [ContentLayout.md](ContentLayout.md). Геймплей построен на GAS (Gameplay Ability System), большая часть логики — Blueprint.
 
 ## Оглавление
 
@@ -11,6 +11,7 @@
 |---|---|
 | [Architecture.md](Architecture.md) | Кто за что отвечает: GameMode, PlayerController, PlayerState, персонаж, GAS, UI-слои, смерть и возрождение |
 | [Conventions.md](Conventions.md) | Общий регламент BP и C++. Ответственность, размещение, именование, сеть, межсистемные вызовы и выбор проверки |
+| [ContentLayout.md](ContentLayout.md) | Где лежит контент после переноса из плагинов Jelly и AllienTookMyStaff, редиректы старых путей, как влить старую ветку |
 | [MCP.md](MCP.md) | Как ИИ подключается к редактору через Unreal MCP и чего MCP не умеет |
 | [TokenUsage.md](TokenUsage.md) | Журнал расхода токенов по каждому чату с ИИ (дописывается в конце чата) |
 | [Systems/Telekinesis.md](Systems/Telekinesis.md) | Телекинез по сети (SmoothSync, владение предметом, бросок, двери: владение при толкании, шеколда, aim assist для мелких предметов, сброс ввода при оверлее Steam) |

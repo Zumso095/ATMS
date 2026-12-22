@@ -2,11 +2,11 @@
 
 ## Назначение
 
-Локальное (без репликации) обучение на карте `/AllienTookMyStaff/Maps/A_MiniTutorial`. Шаги настраиваются в Details на уровне без кода; связь с геймплеем — через Gameplay Messages. Прогресс хранится только в `GameInstanceAllien.TutorialState` (`E_J_TutorialState`: NotSeen / Completed / Skipped).
+Локальное (без репликации) обучение на карте `/Game/AllienTookMyStaff/Maps/A_MiniTutorial`. Шаги настраиваются в Details на уровне без кода; связь с геймплеем — через Gameplay Messages. Прогресс хранится только в `GameInstanceAllien.TutorialState` (`E_J_TutorialState`: NotSeen / Completed / Skipped).
 
 Не путать со старыми ассетами с «tutorial» в имени (`W_J_Tutorial`, `WBP_FirstTutorial`, `WBP_TutorialItem`, `W_J_TutorButton`, `PC.StartFirstTutorial`) — у них другое назначение, их не трогаем.
 
-## Ключевые ассеты (`/Jelly/Tutorial`)
+## Ключевые ассеты (`/Game/Jelly/Tutorial`)
 
 | Ассет | Роль |
 |---|---|

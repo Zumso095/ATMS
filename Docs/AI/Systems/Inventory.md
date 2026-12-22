@@ -8,7 +8,7 @@
 
 | Ассет | Роль |
 |---|---|
-| `/Jelly/Character/Ability/Inventory/GA_J_PickupItem` | Подбор. ServerOnly, InstancedPerExecution, срабатывает только от события `Jelly.Events.Item.Pickup` |
+| `/Game/Jelly/Character/Ability/Inventory/GA_J_PickupItem` | Подбор. ServerOnly, InstancedPerExecution, срабатывает только от события `Jelly.Events.Item.Pickup` |
 | `GA_J_DropItem` | Выбрасывание. ServerOnly. От ввода — предмет активного слота, от события `Jelly.Events.Item.Drop` — предмет из `OptionalObject` |
 | `GA_J_TakeItemInHand` | Клавиша F (`Jelly.Input.SecondInteract`): если в телекинезе есть предмет — ничего не делает (с 2026-12-04 F не подбирает, подбор только по E), иначе убирает/достаёт предмет (`AddToInventory(0)`) |
 | `AbilitySet_AlleinPlayer_Game` | Выдаёт эти GA игроку |

@@ -1,6 +1,6 @@
 # Квесты миссии
 
-Система написана с нуля. Старые ассеты (`/Jelly/B_QuestManager`, `Items/ST_J_Quests`, `UI/W_QuestItem`, `W_QuestBox`, `UI/ServerList/WBP_Quest(s)`) — **устаревшие, не использовать**.
+Система написана с нуля. Старые ассеты (`/Game/Jelly/B_QuestManager`, `Items/ST_J_Quests`, `UI/W_QuestItem`, `W_QuestBox`, `UI/ServerList/WBP_Quest(s)`) — **устаревшие, не использовать**.
 
 ## Правила (дизайн)
 
@@ -9,7 +9,7 @@
 - Достижения (не сделаны): на игрока, SaveGame, засчитываются всем.
 - Всё настраивается в Data Assets.
 
-## Ключевые ассеты (`/Jelly/Quests`)
+## Ключевые ассеты (`/Game/Jelly/Quests`)
 
 | Ассет | Роль |
 |---|---|
@@ -23,7 +23,7 @@
 | Структуры | `ST_J_QuestReq {Key, Label, Required, Current, TargetActor}`, `ST_J_QuestState {Definition, bIsMain, Requirements, bCompleted}`, `ST_J_QuestMessage {Instigator, Target, Tags, Amount}`, `ST_J_QuestPoolEntry {Tag, Label, CountMin, CountMax}` |
 | UI (MVVM) | `W_J_QuestPanel` + `VM_J_QuestPanel`, `W_J_QuestEntry` + `VM_J_QuestEntry` |
 
-`B_J_MissionComponent` добавляется в `GameStateAllien` через GameFeature-действие AddComponents в `/Jelly/Jelly`.
+`B_J_MissionComponent` добавляется в `GameStateAllien` через GameFeature-действие AddComponents в `/Game/Jelly/Jelly`.
 
 ## Как работает
 
@@ -32,7 +32,7 @@
 3. Компонент на сервере вызывает `ApplyMessage` каждого квеста: требование засчитывается, если тег `Key` есть в `Msg.Tags` (или `Key` == канал); если у требования задан `TargetActor`, засчитывается только этот актор. Отрицательные значения разрешены (предмет забрали из точки сдачи).
 4. `OnRep_QuestStates` → broadcast `Jelly.Message.Quest.StateChanged` → UI обновляется.
 
-Точка сдачи — `/Jelly/Items/BP_J_Target`: при сдаче сообщает о предмете и его DNA и **уничтожает предмет**.
+Точка сдачи — `/Game/Jelly/Items/BP_J_Target`: при сдаче сообщает о предмете и его DNA и **уничтожает предмет**.
 
 ## Типы квестов
 

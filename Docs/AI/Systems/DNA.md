@@ -15,7 +15,7 @@
 `RollDNA` вызывается в `SetDataFromItemDef` после установки цены.
 
 1. Цена `P = Price + PriceModifier` (модификатор только для `IsLoot`).
-2. Главный тип берётся из **`/Jelly/Items/DNA/DA_J_DNAConfig`**: первое правило (`ST_J_DNARule {Tag, PrimaryDNA, Gate}`), чей `Tag` есть в тегах предмета. Порядок строк = приоритет.
+2. Главный тип берётся из **`/Game/Jelly/Items/DNA/DA_J_DNAConfig`**: первое правило (`ST_J_DNARule {Tag, PrimaryDNA, Gate}`), чей `Tag` есть в тегах предмета. Порядок строк = приоритет.
 3. Главный тип: `rand(ceil(P × PrimaryMinFactor) .. P)`. Остальные типы из `DNATypes`: `rand(0 .. floor(P × SecondaryMaxFactor))`.
 4. **Gate**: для категорий с порогом (Tools, Decor, Clutter и т. д.) неглавные типы меньше порога обнуляются. Главный тип не обнуляется.
 
@@ -23,19 +23,19 @@
 
 ## Сканер
 
-`/Jelly/Items/Gadgets/Scanner/B_J_Scanner` + `GA_J_Scanner`.
+`/Game/Jelly/Items/Gadgets/Scanner/B_J_Scanner` + `GA_J_Scanner`.
 
 - После завершённого скана: `item.MarkScanned` (флаг `bScanned`, RepNotify → наложенный материал `OverlAyMatAfterScan`, виден всем), broadcast `Jelly.Message.Action.ItemScanned` (используют квесты и туториал), `ScanCompleteRPC` (полоса прогресса на меше сканера через Custom Primitive Data).
 - `bScanned` сбрасывается, когда DNA предмета становится 0.
-- Окно DNA при взгляде на просканированный предмет: `CH_Allien.ScanInfoWidget` (класс `/Jelly/UI/Scanner/WBP_ItemDNAWidget`) показывается **локально**, обновление по таймеру 0.2 с (`SetScanFocus` / `RefreshScanInfo`). Если персонаж больше не `IsLocallyControlled` (смерть → наблюдатель) или предмет уничтожен, `RefreshScanInfo` сам вызывает `ClearScanFocus`: таймер останавливается, виджет прячется. Иначе после смерти с предметом в руке виджет висел над выпавшим предметом.
+- Окно DNA при взгляде на просканированный предмет: `CH_Allien.ScanInfoWidget` (класс `/Game/Jelly/UI/Scanner/WBP_ItemDNAWidget`) показывается **локально**, обновление по таймеру 0.2 с (`SetScanFocus` / `RefreshScanInfo`). Если персонаж больше не `IsLocallyControlled` (смерть → наблюдатель) или предмет уничтожен, `RefreshScanInfo` сам вызывает `ClearScanFocus`: таймер останавливается, виджет прячется. Иначе после смерти с предметом в руке виджет висел над выпавшим предметом.
 - Сетевые флаги: `StartScanningServer` = Server, `StartScanningRPC` = Multicast, `StopScanning` = Server, `ScanCompleteRPC` = Multicast Reliable.
 
 ## Новый DNA-пылесос
 
-`/Jelly/Items/Gadgets/NewDNAVacuum`. Старый пылесос (`B_J_DNAVacuum`, `GA_J_DNAVacuum`) не трогали.
+`/Game/Jelly/Items/Gadgets/NewDNAVacuum`. Старый пылесос (`B_J_DNAVacuum`, `GA_J_DNAVacuum`) не трогали.
 
 - `ID_J_NewDNAVacuum` → `EID_J_NewDNAVacuum` → `AbilitySet_J_NewDNAVacuum`: `GA_J_NewDNAVacuum` (огонь — всасывание), `GA_J_NewDNAVacuum_Eject` (R — выброс капсулы), `GA_J_NewDNAVacuum_SelectDNA` (колесо — выбор типа DNA).
-- Колесо: `/Jelly/Input/IA_ScrollDNA` (Axis1D, `MouseWheelAxis` в `IM_Jelly_Test`, bConsumeInput = false) → тег `Jelly.Input.ScrollDNA` в `ltInputConfing_Jelly`. Абилка LocalOnly: направление берёт из `WasInputKeyJustPressed` (вверх = −1, вниз = +1) и вызывает `B_J_NewDNAVacuum.CycleSelection`; на сервер выбор уходит через `ServerSelect*`. Своих InputKey-событий и EnableInput у пылесоса больше нет.
+- Колесо: `/Game/Jelly/Input/IA_ScrollDNA` (Axis1D, `MouseWheelAxis` в `IM_Jelly_Test`, bConsumeInput = false) → тег `Jelly.Input.ScrollDNA` в `ltInputConfing_Jelly`. Абилка LocalOnly: направление берёт из `WasInputKeyJustPressed` (вверх = −1, вниз = +1) и вызывает `B_J_NewDNAVacuum.CycleSelection`; на сервер выбор уходит через `ServerSelect*`. Своих InputKey-событий и EnableInput у пылесоса больше нет.
 - **Источник правды — tag stacks экземпляра:** `Jelly.Items.Ammo` = число капсул (как заряды Snap, старт 3), `Jelly.DNA.<Type>` = содержимое текущей капсулы (ёмкость 200). Актор `B_J_NewDNAVacuum` только отображает (RepNotify → `UpdateVisuals`).
 - Капсула фиксируется на типе первого всосанного DNA. Колесо мыши выбирает тип, пока капсула пустая. Сосёт только просканированные предметы.
 - Выброс спавнит `B_J_DNATank` (child `B_Pickupable`) с DNA внутри — его можно сдать как предмет. Пустую капсулу выбросить нельзя.

@@ -8,12 +8,12 @@
 
 | Ассет | Роль |
 |---|---|
-| `/Jelly/Alien2/Animation/ABP_UnarmedAlien` | Основной AnimBP. Стейт-машины `Main States` и `Locomotion`. Здесь же реализация слоёв по умолчанию (без гаджета) |
-| `/Jelly/Alien2/Animation/ABP_UnarmedAlienShadowMesh` | AnimBP теневого меша. Копия логики основного, правится отдельно |
-| `/Jelly/AI/AnimManager/ALI_Test` | Интерфейс слоёв: `PistolAim`, `CrouchLocomotion`, `MoveLayer`, `Interactionlayer`, `Sitting_*` |
-| `/Jelly/AI/AnimManager/ABP_GadgetLayersBase` | Базовый класс слоёв гаджетов. Переменные `HoldPose` и `CrouchBlendSpace` |
+| `/Game/Jelly/Alien2/Animation/ABP_UnarmedAlien` | Основной AnimBP. Стейт-машины `Main States` и `Locomotion`. Здесь же реализация слоёв по умолчанию (без гаджета) |
+| `/Game/Jelly/Alien2/Animation/ABP_UnarmedAlienShadowMesh` | AnimBP теневого меша. Копия логики основного, правится отдельно |
+| `/Game/Jelly/AI/AnimManager/ALI_Test` | Интерфейс слоёв: `PistolAim`, `CrouchLocomotion`, `MoveLayer`, `Interactionlayer`, `Sitting_*` |
+| `/Game/Jelly/AI/AnimManager/ABP_GadgetLayersBase` | Базовый класс слоёв гаджетов. Переменные `HoldPose` и `CrouchBlendSpace` |
 | `ABP_HoldGadget`, `ABP_Telekines`, `ABP_ItemUse` | Наследники базового класса. Задают только значения переменных (`ABP_ItemUse` ещё и свои `Sitting_*`) |
-| `/Jelly/Items/Gadgets/*/EII_*` | Вызывают `LinkAnimClassLayers` / `UnlinkAnimClassLayers` и на `Mesh`, и на `ShadowMesh` |
+| `/Game/Jelly/Items/Gadgets/*/EII_*` | Вызывают `LinkAnimClassLayers` / `UnlinkAnimClassLayers` и на `Mesh`, и на `ShadowMesh` |
 
 ## Как работает
 
