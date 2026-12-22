@@ -48,6 +48,18 @@
 
 Не сделано: фото (камера), достижения, условия провала.
 
+## Награда за квесты
+
+Считает сервер в конце забега: `B_JellyGameMode.FinalMoney` → `GameStateAllien.MoneyInLevel`, разбивка для экрана результатов — `SetRewardBreakdown`.
+
+- **Главный квест** платит по прогрессу: `RewardCurrency × сумма Current / сумма Required` (`Current` каждого требования ограничен его `Required`), затем × `RewardDifficultyK`.
+- **Побочный квест** платит по закрытым подзадачам (элементам `Requirements`): `Round(RewardCurrency × закрытые / все)`, затем × `SideQuestMultiplierS`. Подзадача закрыта при `Current >= Required`; начатая, но не законченная не даёт ничего. При `bCompleted` платится вся награда.
+- Сумма умножается на `0.1 + 0.9 × (вернувшиеся / все игроки)`.
+
+Частичная оплата не меняет `bCompleted`: квест остаётся невыполненным. `B_J_MissionComponent.GetTotalReward` по-прежнему складывает только выполненные квесты, для итоговой выплаты его не используй.
+
+Статус на 2026-12-22: частичная награда за побочный квест скомпилирована и сохранена, в PIE не проверена.
+
 ## Подсветка целей
 
 В конце `StartMission` (после `RecordNonDNAMission`) сервер вызывает `B_J_MissionComponent.MarkQuestTargets`. Функция смотрит только квесты, у которых `ListenChannel` равен `Jelly.Message.Quest.ItemDelivered` или `Jelly.Message.Quest.ObjectScanned` (сдача и сканирование), и собирает цели:
