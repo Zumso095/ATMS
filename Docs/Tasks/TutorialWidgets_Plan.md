@@ -150,8 +150,10 @@ Border_Bg (Border)
 
 ## 7. Ограничения MCP (UE 5.8), чтобы не искать зря
 
+> Список составлен на 5.8. В 5.9 есть инструменты для анимаций виджетов (`UMG.CreateWidgetAnimation`, `AddWidgetToAnimation`), аргументов функций-конвертеров (`MVVM.SetConversionFunctionArgumentPath`, `…Literal`) и свойств VM (`MVVM.AddViewModelProperty`). В проекте их ещё не пробовали: сначала проверь на копии виджета.
+
 - Нельзя: анимации виджетов, параметры (SavedPins) функций-конвертеров, объектные/структурные FieldNotify-свойства VM, привязки к функциям.
-- Можно: `UMG.AddWidget/RemoveWidget/RenameWidget/WrapWidgets/ReplaceWidgetWithTemplate/ToggleWidgetAsVariable`, свойства через `OBJ.set_properties` на `'<WBP>:WidgetTree.<Name>'` и на слоты (`...HBox.HorizontalBoxSlot_N`), `MVVM.CreateViewBinding/RemoveWidgetViewBinding/ListWidgetViewBindings`.
+- Можно: `UMG.CreateAndAddWidget/RemoveWidget/RenameWidget/WrapWidgets/ReplaceWidgetWithTemplate/ToggleWidgetAsVariable`, свойства через `OBJ.SetProperties` на `'<WBP>:WidgetTree.<Name>'` и на слоты (`...HBox.HorizontalBoxSlot_N`), `MVVM.CreateViewBinding/RemoveWidgetViewBinding/ListWidgetViewBindings`.
 - Настройки VM в виджете (CreationType, setter) лежат в `'<WBP>:MVVMWidgetBlueprintExtension_View_0.MVVMBlueprintView_0'.AvailableViewmodels`.
 - После переименования или пересоздания виджета-переменной перепроверь привязки (`ListWidgetViewBindings`): они ссылаются на имя виджета.
 

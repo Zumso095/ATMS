@@ -1,5 +1,5 @@
-"""ATMS UE 5.8 MCP. --stdio starts or joins a shared loopback dispatcher.
-UE 5.8 BlueprintTools, object properties, metadata and explicit asset saves.
+"""ATMS UE 5.9 MCP. --stdio starts or joins a shared loopback dispatcher.
+Guards Blueprint and DSL edits, object properties, metadata and explicit asset saves.
 One session per chat. Pin writes are absolute replacements. The dispatcher
 re-reads the pin under the lock before writing. A successful save releases
 ownership. Abandoned unsaved edits require review before takeover.
