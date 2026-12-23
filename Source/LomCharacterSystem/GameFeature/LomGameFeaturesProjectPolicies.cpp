@@ -12,7 +12,7 @@
 void ULomGameFeaturesProjectPolicies::InitGameFeatureManager()
 {
 	AddCuePathsObserver = NewObject<UGFAction_AddCuePaths>();
-	UGameFeaturesSubsystem::Get().AddObserver(AddCuePathsObserver);
+	UGameFeaturesSubsystem::Get().AddObserver(AddCuePathsObserver, UGameFeaturesSubsystem::EObserverPluginStateUpdateMode::CurrentAndFuture);
 
 	Super::InitGameFeatureManager();
 }

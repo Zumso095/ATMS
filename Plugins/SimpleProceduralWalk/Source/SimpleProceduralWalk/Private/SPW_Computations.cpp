@@ -689,7 +689,7 @@ void FAnimNode_SPW::ComputeBodyTransform()
 
 	if (bDebug && bIsPlaying)
 	{
-		float MeshBoxSize = SkeletalMeshComponent->SkeletalMesh->GetBounds().BoxExtent.Size();
+		float MeshBoxSize = SkeletalMeshComponent->GetSkeletalMeshAsset()->GetBounds().BoxExtent.Size();
 		FTransform DebugBoxTransform = FTransform(
 			OwnerPawn->GetActorRotation() + CurrentBodyRelRotation
 			, OwnerPawn->GetActorLocation() + CurrentBodyRelLocation
@@ -935,7 +935,7 @@ void FAnimNode_SPW::EditorDebugShow(AActor* SkeletalMeshOwner)
 		}
 
 		// draw coordinate system
-		float MeshBoxSize = SkeletalMeshComponent->SkeletalMesh->GetBounds().BoxExtent.Size();
+		float MeshBoxSize = SkeletalMeshComponent->GetSkeletalMeshAsset()->GetBounds().BoxExtent.Size();
 
 		AsyncTask(ENamedThreads::GameThread, [=, this]() {
 			DrawDebugCoordinateSystem(WorldContext, FVector(0.f, 0.f, 0.f), EditorPreviewRotation, MeshBoxSize * 1.5, false, -1.f, 0, 1.f);

@@ -25,8 +25,11 @@ PROJECT = hashlib.sha256(str(ROOT).casefold().encode()).hexdigest()[:20]
 UE = None
 editor_pid = None
 last_use = time.monotonic()
-BP = 'editor_toolset.toolsets.blueprint.BlueprintTools'
-ASSET = 'editor_toolset.toolsets.asset.AssetTools'
+# UE 5.9 names. 5.8 used editor_toolset.toolsets.* with snake_case tools.
+BP = 'BlueprintToolsets.BlueprintToolset'
+DSL = 'BlueprintToolsets.BlueprintDslToolset'
+ASSET = 'EditorToolset.AssetToolset'
+OBJ = 'EditorToolset.ObjectToolset'
 http = request.build_opener(request.ProxyHandler({}))
 condition = threading.Condition()
 owners = {}
@@ -38,28 +41,26 @@ pending = {}
 wire = threading.Lock()
 
 
-OBJ = 'editor_toolset.toolsets.object.ObjectTools'
-READS = set("""
-read_graph_dsl get_graph_dsl_docs list_event_dispatchers get_variable_category
-get_variable_replication list_variables get_parent get_pin_value list_component_events
-find_node_categories get_node_type_pins find_node_types get_connected_subgraph
-find_nodes list_compatible_event_functions get_create_event_function get_node_infos
-list_events list_functions get_graph list_graphs get_default_object
-""".split())
-WRITES = set("""
-write_graph_dsl add_event_dispatcher remove_variable set_variable_category
-set_variable_replication set_variable_instance_editable add_object_variable
-add_struct_variable add_variable set_parent set_pin_value break_pins connect_pins
-arrange_nodes set_node_position retarget_node_class remove_node_pin add_node_pin
-delete_node create_node add_component_bound_event set_create_event_function
-add_object_function_param add_struct_function_param remove_function_param
-add_function_param remove_function_graph add_event add_function_graph compile_blueprint create
-""".split())
+BP_READ = re.compile(r'(Get|List|Find|Is|Diff)[A-Z]')
+DSL_WRITES = ('Write', 'Edit')
+ASSET_WRITES = ('SaveAsset', 'UpdateMetadataTags')
+OBJ_WRITES = ('SetProperties', 'ResetProperties')
+CREATES = ('Create', 'CreateMacroLibrary', 'CreateFromActor')
+# These edit a Blueprint that the arguments do not name.
+UNTARGETED = ('ApplyInstanceChanges',)
+# Adding members does not depend on the graphs that were read before.
+ADDITIVE = ('CompileBlueprint', 'AddFunctionGraph', 'AddEventGraph', 'AddVariable',
+            'AddEventDispatcher', 'AddStructVariable', 'AddObjectVariable')
+REFS = ('blueprint', 'graph', 'node', 'pin', 'inputPin', 'outputPin', 'eventNode',
+        'dispatcherGraph', 'commentBox', 'beforeGraph', 'restrictToIslandOf')
+LISTS = ('nodes', 'pinnedNodes')
+NOT_RUN = 'Not run:'  # UE 5.9 refuses tools during a slow task and changes nothing.
+SLOW_TASK_WAIT = 30
 
 
 def package(path):
     name = path.split('.', 1)[0].split(':', 1)[0]
-    if not re.fullmatch(r'(/\w+){2,}', name):
+    if not re.fullmatch(r'(/[\w-]+){2,}', name):
         raise ValueError('Expected absolute UE package path')
     return name
 
@@ -72,35 +73,41 @@ def reference(value):
     return value['refPath']
 
 
+def tool_ref(params):
+    # UE 5.9 accepts both Tool and Toolset.Tool as the tool name.
+    args = params['arguments']
+    ts, name = args.get('toolset_name'), args['tool_name']
+    if not ts:
+        raise ValueError('toolset_name is required')
+    return ts, name.rsplit('.', 1)[-1], args.get('arguments') or {}
+
+
+def guarded(ts, op):
+    return ((ts == BP and op not in UNTARGETED) or ts == DSL
+            or (ts == ASSET and op in ASSET_WRITES) or (ts == OBJ and op in OBJ_WRITES))
+
+
 def target(params):
     if params['name'] != 'call_tool':
         raise ValueError('Only call_tool supported')
-    args = params['arguments']
-    ts, op, data = args['toolset_name'], args['tool_name'], args.get('arguments', {})
-    if ((ts == BP and op in READS) or
-            (ts == OBJ and op in ('get_properties', 'list_properties', 'get_class', 'search_subclasses')) or
-            (ts == ASSET and op in ('is_dirty', 'can_edit_asset', 'get_metadata_tags',
-                                    'exists', 'get_asset_class', 'get_asset_tags', 'load_asset'))):
+    ts, op, data = tool_ref(params)
+    if (ts == BP and BP_READ.match(op)) or (ts == DSL and op not in DSL_WRITES):
         return {}, op
-    if ts == BP and op in WRITES:
-        if op == 'create':
-            paths = [data['folder_path'].rstrip('/') + '/' + data['asset_name']]
-        else:
-            # Class/struct inputs are dependencies, not targets.
-            paths = [reference(data[k]) for k in ('blueprint', 'graph', 'node', 'pin',
-                     'input_pin', 'output_pin') if data.get(k)]
-            paths.extend(reference(n) for n in data.get('nodes', []))
-    elif ts == OBJ and op in ('set_properties', 'reset_properties'):
+    if ts == BP and op in CREATES:
+        paths = [data['folderPath'].rstrip('/') + '/' + data['assetName']]
+    elif ts == BP:
+        # Class/struct inputs are dependencies, not targets.
+        paths = [reference(data[k]) for k in REFS if data.get(k)]
+        paths.extend(reference(n) for k in LISTS for n in data.get(k) or [])
+    elif ts == DSL or (ts == ASSET and op in ASSET_WRITES):
+        paths = [data['assetPath']]
+    elif ts == OBJ and op in OBJ_WRITES:
         paths = [reference(data['instance'])]
-    elif ts == ASSET and op == 'update_metadata_tags':
-        paths = [data['asset_path']]
-    elif ts == ASSET and op == 'save_assets':
-        paths = data['asset_paths']
     else:
         raise ValueError('Unsupported operation')
     targets = {package(p).casefold(): package(p) for p in paths}
-    if not targets or (op != 'save_assets' and len(targets) != 1):
-        raise ValueError('Expected one Blueprint or an explicit list of assets to save')
+    if len(targets) != 1:
+        raise ValueError('Expected exactly one asset to edit or save')
     return targets, op
 
 
@@ -219,13 +226,35 @@ def locate_editor():
     return 'http://127.0.0.1:' + str(int(port)) + '/mcp', int(pid)
 
 
-def forward(body, sid):
+def send(body, sid):
     headers = {'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream'}
     if sid:
         headers['Mcp-Session-Id'] = sid
     req = request.Request(UE, json.dumps(body).encode(), headers)
     with http.open(req, timeout=60) as response:
-        return response.status, response.headers.get('Mcp-Session-Id'), response.read()
+        content = response.read()
+        if 'text/event-stream' in (response.headers.get('Content-Type') or ''):
+            # The reply is the event that carries the request id.
+            events = [line[5:].strip() for line in content.splitlines() if line.startswith(b'data:')]
+            content = next(e for e in reversed(events) if e and json.loads(e).get('id') == body.get('id'))
+        return response.status, response.headers.get('Mcp-Session-Id'), content
+
+
+def not_run(content):
+    if NOT_RUN.encode() not in content:
+        return False
+    result = json.loads(content).get('result', {})
+    return bool(result.get('isError')) and result['content'][0]['text'].startswith(NOT_RUN)
+
+
+def forward(body, sid):
+    # Resending is safe only for NOT_RUN: UE states that the call changed nothing.
+    deadline = time.monotonic() + SLOW_TASK_WAIT
+    while True:
+        result = send(body, sid)
+        if body['method'] != 'tools/call' or not not_run(result[2]) or time.monotonic() > deadline:
+            return result
+        time.sleep(.5)
 
 
 def inspect_value(body, sid, ts, name, **args):
@@ -233,24 +262,24 @@ def inspect_value(body, sid, ts, name, **args):
         toolset_name=ts, tool_name=name, arguments=args)))
     result = json.loads(forward(query, sid)[2])['result']
     if result.get('isError'):
-        raise ValueError('Cannot verify ' + name)
+        raise ValueError('Cannot verify ' + name + ': ' + result['content'][0]['text'][:300])
     return json.loads(result['content'][0]['text'])['returnValue']
 
 
 def dirty(body, sid, path):
-    return inspect_value(body, sid, ASSET, 'is_dirty', asset_path=path)
+    return inspect_value(body, sid, ASSET, 'IsDirty', assetPath=path)
 
 
 def prepare_save(body, sid, key, path):
-    # UE 5.8 can leave the package clean after a pin-only change. Reapply
+    # UE can leave the package clean after a pin-only change. Reapply
     # the current node position to trigger a modification without moving it.
     pin = pending[key]
     if dirty(body, sid, path) is not True:
         node = pin['node']
-        info, = inspect_value(body, sid, BP, 'get_node_infos', nodes=[node])
+        info, = inspect_value(body, sid, BP, 'GetNodeInfos', nodes=[node])
         if info['node'] != node:
             raise ValueError('Node changed. Lock retained')
-        inspect_value(body, sid, BP, 'set_node_position', node=node, pos=info['position'])
+        inspect_value(body, sid, BP, 'SetNodePosition', node=node, pos=info['position'])
         if dirty(body, sid, path) is not True:
             raise ValueError('UE did not mark the pin edit dirty. Lock retained')
         print('MARK DIRTY', key, flush=True)
@@ -258,7 +287,7 @@ def prepare_save(body, sid, key, path):
 
 def graph_paths(data, op):
     paths = set()
-    for part in ('graph', 'node', 'input_pin', 'output_pin', 'pin', 'nodes'):
+    for part in (*REFS[1:], *LISTS):
         refs = data.get(part)
         if not refs:
             continue
@@ -267,17 +296,36 @@ def graph_paths(data, op):
             if ':' in path:
                 parent, tail = path.split(':', 1)
                 paths.add(parent + ':' + tail.split('.', 1)[0])
-    if op in ('remove_function_graph', 'get_graph') and data.get('graph_name'):
-        paths.add(reference(data['blueprint']) + ':' + data['graph_name'])
+    if op in ('RemoveFunctionGraph', 'GetGraph') and data.get('graphName'):
+        paths.add(reference(data['blueprint']) + ':' + data['graphName'])
     return paths
+
+
+def asset_ref(path):
+    return path if '.' in path else path + '.' + path.rsplit('/', 1)[1]
+
+
+def dsl_paths(body, sid, data):
+    # Scope is empty (whole asset), Graph or Graph/Entry; segments may be backticked.
+    scope = re.match(r'`([^`]*)`|([^/]*)', data.get('scope') or '')
+    name = scope[1] if scope[1] is not None else scope[2]
+    refs = inspect_value(body, sid, BP, 'ListGraphs', blueprint={'refPath': asset_ref(data['assetPath'])})
+    return {ref['refPath'] for ref in refs
+            if not name or ref['refPath'].rsplit(':', 1)[1].casefold() == name.casefold()}
+
+
+def touched(body, sid, ts, data, op):
+    if ts == DSL:
+        return dsl_paths(body, sid, data) if op in ('Read', *DSL_WRITES) else set()
+    return graph_paths(data, op) if ts == BP else set()
 
 
 def snapshot(body, sid, path):
     # DSL omits disconnected nodes. Include all nodes and pin links in the digest.
     graph = {'refPath': path}
-    nodes = inspect_value(body, sid, BP, 'find_nodes', graph=graph, title='')
+    nodes = inspect_value(body, sid, BP, 'FindNodes', graph=graph)
     nodes.sort(key=lambda n: n['refPath'])
-    info = inspect_value(body, sid, BP, 'get_node_infos', nodes=nodes) if nodes else []
+    info = inspect_value(body, sid, BP, 'GetNodeInfos', nodes=nodes) if nodes else []
     digest = hashlib.sha256(json.dumps(info, sort_keys=True).encode()).hexdigest()
     return digest, info
 
@@ -285,14 +333,14 @@ def snapshot(body, sid, path):
 def pin_signature(info, pin):
     for node in info:
         if node['node'] == pin['node']:
-            for item in node['input_pins']:
-                if item['pin_id'] == pin:
-                    return item['name'], item['type_id'], item.get('connected_pins', [])
+            for item in node['inputPins']:
+                if item['pinId'] == pin:
+                    return item['name'], item['typeId'], item.get('connectedPins', [])
     raise ValueError('Pin no longer exists. Read the updated graph before editing')
 
 
-def refresh(body, sid, data, op, key, waited):
-    paths = graph_paths(data, op)
+def refresh(body, sid, ts, data, op, key, waited):
+    paths = touched(body, sid, ts, data, op)
     if not paths and waited:
         paths = previous_graphs.get(key, set()).copy()
     for path in sorted(paths):
@@ -302,38 +350,45 @@ def refresh(body, sid, data, op, key, waited):
         old = snapshots.get(stamp)
         digest, info = snapshot(body, sid, path)
         print('REREAD', sid[:6], path, flush=True)
-        if op == 'set_pin_value':
+        if op == 'SetPinValue':
             pin = data['pin']
             actual = pin_signature(info, pin)
             expected = snapshots.get((sid, json.dumps(pin, sort_keys=True)))
             if (expected is not None and expected != actual) or (waited and expected is None):
-                raise ValueError('PIN_CHANGED: inspect get_pin_value before targeting this pin')
-        elif op not in ('compile_blueprint', 'add_function_graph', 'add_variable',
-                         'add_event_dispatcher', 'add_struct_variable', 'add_object_variable'):
+                raise ValueError('PIN_CHANGED: inspect GetPinValue before targeting this pin')
+        elif op not in ADDITIVE:
             if (old is not None and old != digest) or (waited and old is None):
                 raise ValueError('GRAPH_CHANGED: no edit made. Read the affected graph, reconsider the change. Do not retry blindly')
         snapshots[stamp] = digest
     return paths
 
 
+def view(body, sid, path, graph):
+    try:
+        return inspect_value(body, sid, DSL, 'Read', assetPath=path,
+                             scope='`' + graph.rsplit(':', 1)[1] + '`')['dsl']
+    except ValueError as exc:
+        # DSL cannot express every node (for example Debug Key). Never block recovery on that.
+        return 'DSL unavailable, inspect with FindNodes and GetNodeInfos. ' + str(exc)
+
+
 def recovery(body, sid, op):
     args = body['params']['arguments']
     path = package(args['asset_path'])
     key = path.casefold()
-    bp = {'refPath': path + '.' + path.rsplit('/', 1)[1]}
+    bp = {'refPath': asset_ref(path)}
     with condition:
         reclaim(key, path, body, sid)
         if key not in orphaned:
             raise ValueError('No abandoned edit on this package')
         with wire:
-            refs = inspect_value(body, sid, BP, 'list_graphs', blueprint=bp)
+            refs = inspect_value(body, sid, BP, 'ListGraphs', blueprint=bp)
             graphs = [item['refPath'] for item in refs]
             focus = previous_graphs.get(key, set()).intersection(graphs) or set(graphs)
             states = {p: snapshot(body, sid, p)[0] for p in sorted(focus)}
             stamp = (owners[key], graphs, states)
             if op == 'review_blueprint':
-                views = {p: inspect_value(body, sid, BP, 'read_graph_dsl', graph={'refPath': p})
-                         for p in sorted(focus)}
+                views = {p: view(body, sid, path, p) for p in sorted(focus)}
                 reviews[sid, key] = stamp
                 result = dict(unsaved=True, graphs=graphs, current=views,
                               instruction='Review unsaved changes before resuming. Never discard automatically.')
@@ -403,31 +458,38 @@ def handle_session(body, sid):
 
 def handle_tool(body, sid, method):
     if method in ('notifications/initialized', 'tools/list', 'ping') or (
-            method == 'tools/call' and body['params']['name'] in ('list_toolsets','describe_toolset')):
+            method == 'tools/call' and body['params']['name'] in ('list_toolsets', 'describe_toolsets', 'describe_tools')):
         with wire:
             return forward(body, sid)
     # Other UE toolsets (including batch scripts) have no reliable target.
     # Serialize their entire call and never enter another session's edit.
-    args = body['params'].get('arguments', {})
-    ts, name = args.get('toolset_name'), args.get('tool_name')
-    guarded = (ts == BP or (ts == ASSET and name in ('save_assets', 'update_metadata_tags'))
-               or (ts == OBJ and name in ('set_properties', 'reset_properties')))
-    if body['params']['name'] == 'call_tool' and not guarded:
+    if body['params']['name'] != 'call_tool':
+        raise ValueError('Unsupported tool')
+    ts, op, data = tool_ref(body['params'])
+    if not guarded(ts, op):
         with condition:
             if any(owner != sid for owner in owners.values()):
                 raise ValueError('Blueprint edit in progress. Retry this tool after save')
             with wire:
-                return forward(body, sid)
+                result = forward(body, sid)
+            if ts == ASSET and op in ('Delete', 'ReloadAsset') and 'result' in (reply := json.loads(result[2])):
+                # The unsaved edit no longer exists, so there is nothing left to save.
+                key = data.get('path' if op == 'Delete' else 'assetPath', '').split('.', 1)[0].casefold()
+                if owners.get(key) == sid and not reply['result'].get('isError'):
+                    pending.pop(key, None)
+                    release(key)
+            return result
     targets, op = target(body['params'])
-    data = body['params']['arguments'].get('arguments', {})
     if not targets:
         with wire:
             result = forward(body, sid)
-            if ts == BP and op in ('read_graph_dsl', 'get_node_infos', 'get_pin_value', 'find_nodes'):
-                for path in graph_paths(data, op):
+            if not json.loads(result[2]).get('result', {}).get('isError') and (
+                    (ts == DSL and op == 'Read') or
+                    (ts == BP and op in ('GetNodeInfos', 'GetPinValue', 'FindNodes'))):
+                for path in touched(body, sid, ts, data, op):
                     digest, info = snapshot(body, sid, path)
                     snapshots[sid, path.casefold()] = digest
-                    if op == 'get_pin_value':
+                    if op == 'GetPinValue':
                         pin = data['pin']
                         snapshots[sid, json.dumps(pin, sort_keys=True)] = pin_signature(info, pin)
             return result
@@ -441,39 +503,34 @@ def handle_tool(body, sid, method):
     try:
         with wire:
             paths = set()
-            if fresh and ts == BP and op != 'create':
-                paths = refresh(body, sid, data, op, key, waited)
-            if op == 'set_pin_value':
+            if fresh and ts in (BP, DSL) and op not in CREATES:
+                paths = refresh(body, sid, ts, data, op, key, waited)
+            if op == 'SetPinValue':
                 pin = data['pin']
-                before = inspect_value(body, sid, BP, 'get_pin_value', pin=pin)
-            elif op == 'save_assets':
+                before = inspect_value(body, sid, BP, 'GetPinValue', pin=pin)
+            elif op == 'SaveAsset':
                 for k, path in targets.items():
                     if k in pending:
                         prepare_save(body, sid, k, path)
-            elif fresh and op != 'create' and body['params']['arguments']['toolset_name'] == BP:
-                path = targets[key]
-                ref = path + '.' + path.rsplit('/', 1)[1]
-                inspect_value(body, sid, BP, 'list_graphs', blueprint={'refPath': ref})
+            elif fresh and ts in (BP, DSL) and op not in CREATES:
+                inspect_value(body, sid, BP, 'ListGraphs', blueprint={'refPath': asset_ref(targets[key])})
             if not connected():
                 raise ValueError('Caller disconnected; edit not sent')
-            if fresh and op != 'save_assets':
+            if fresh and op != 'SaveAsset':
                 previous_graphs[key].clear()
-            previous_graphs[key].update(paths or (graph_paths(data, op) if ts == BP else ()))
+            previous_graphs[key].update(paths or touched(body, sid, ts, data, op))
             sent = True
             result = forward(body, sid)
             reply = json.loads(result[2])
             if 'error' in reply or reply['result'].get('isError'):
                 return result  # UE may have partially applied a failed edit.
-            if op == 'save_assets':
-                value = json.loads(reply['result']['content'][0]['text'])['returnValue']
-                if value is not True:
-                    return result
+            if op == 'SaveAsset':
                 if any(dirty(body, sid, p) is not False for p in targets.values()):
                     raise ValueError('UE still reports unsaved changes. Lock retained')
                 for k in targets:
                     pending.pop(k, None)
             else:
-                if op == 'set_pin_value' and before != data['value']:
+                if op == 'SetPinValue' and before != data['value']:
                     pending[key] = pin
                 print('WRITE', sid[:6], op, key, flush=True)
                 return result
@@ -596,15 +653,19 @@ def open_session():
 
 
 def tools():
-    # UE 5.8 exposes these three meta-tools. Advertise them even before UE starts.
+    # UE 5.9 exposes these meta-tools. Advertise them even before UE starts.
     def schema(name, description, required=(), optional=()):
-        props = {k: {'type': 'object' if k == 'arguments' else 'string'} for k in required + optional}
+        types = dict(arguments={'type': 'object'}, include_schemas={'type': 'boolean'})
+        names = {'type': 'array', 'items': {'type': 'string'}}
+        props = {k: types.get(k, names if k.endswith('_names') else {'type': 'string'}) for k in required + optional}
         return dict(name=name, description=description,
                     inputSchema=dict(type='object', properties=props, required=list(required)))
     return [schema('review_blueprint', 'Inspect an abandoned unsaved edit before takeover.', ('asset_path',)),
             schema('resume_blueprint', 'Take ownership after review, preserving the changes in memory.', ('asset_path',)),
             schema('list_toolsets', 'List ATMS Unreal Editor toolsets.'),
-            schema('describe_toolset', 'Get tool names and argument schemas.', ('toolset_name',)),
+            schema('describe_toolsets', 'Describe toolsets and their tools. Schemas are large: prefer describe_tools.',
+                   ('toolset_names',), ('include_schemas',)),
+            schema('describe_tools', 'Get argument schemas by full tool name (Toolset.Tool).', ('tool_names',)),
             schema('call_tool', 'Run a tool in the ATMS editor. Save only explicitly edited packages.',
                    ('tool_name', 'toolset_name'), ('arguments',))]
 

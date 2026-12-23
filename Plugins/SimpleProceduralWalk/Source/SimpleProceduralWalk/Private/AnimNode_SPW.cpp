@@ -165,7 +165,7 @@ bool FAnimNode_SPW::IsValidToEvaluate(const USkeleton* Skeleton, const FBoneCont
 		return false;
 	}
 
-	if (!IsValid(SkeletalMeshComponent->SkeletalMesh))
+	if (!IsValid(SkeletalMeshComponent->GetSkeletalMeshAsset()))
 	{
 		UE_LOG(LogSimpleProceduralWalk, Warning, TEXT("IsValidToEvaluate: SkeletalMesh is not valid."));
 		return false;
@@ -275,7 +275,7 @@ void FAnimNode_SPW::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseContext
 		// falling events
 		if (bIsInitialized)
 		{
-			if (!IsValid(OwnerPawn->GetMovementBase()))
+			if (!IsValid(OwnerPawn->GetMovementBaseObject()))
 			{
 				/* -> not standing on a base -> falling */
 				if (!bIsFalling)

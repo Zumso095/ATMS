@@ -1,6 +1,6 @@
 {
 	"FileVersion": 3,
-	"EngineAssociation": "5.8",
+	"EngineAssociation": "5.9",
 	"Category": "",
 	"Description": "",
 	"Modules": [
@@ -123,11 +123,11 @@
 		},
 		{
 			"Name": "CarCombatCore",
-			"Enabled": true
+			"Enabled": false
 		},
 		{
 			"Name": "HorrorCore",
-			"Enabled": true
+			"Enabled": false
 		},
 		{
 			"Name": "SurvivalCore",
@@ -148,11 +148,11 @@
 		},
 		{
 			"Name": "Demo",
-			"Enabled": true
+			"Enabled": false
 		},
 		{
 			"Name": "SimulatorCore",
-			"Enabled": true
+			"Enabled": false
 		},
 		{
 			"Name": "TracersMapsSketches",
@@ -201,7 +201,7 @@
 		},
 		{
 			"Name": "AISurvivor",
-			"Enabled": true
+			"Enabled": false
 		},
 		{
 			"Name": "Locomotor",
@@ -209,7 +209,7 @@
 		},
 		{
 			"Name": "LearningAgents",
-			"Enabled": true
+			"Enabled": false
 		},
 		{
 			"Name": "Mover",
@@ -225,7 +225,7 @@
 		},
 		{
 			"Name": "GunRoulette",
-			"Enabled": true
+			"Enabled": false
 		},
 		{
 			"Name": "AIAssistant",

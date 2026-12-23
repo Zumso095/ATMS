@@ -3,52 +3,62 @@ import hashlib, json, os, sys, time, runpy
 from pathlib import Path
 
 bridge = runpy.run_path(str(Path(__file__).with_name('mcp_dispatcher.py')))
-CATF = bridge['ROOT'] / 'Saved' / 'ue_mcp_catalog.json'
+CATF = bridge['ROOT'] / 'Saved' / 'ue_mcp_catalog_5.9.json'
 identity = (os.getenv('UE_MCP_CHAT_ID') or os.getenv('CODEX_THREAD_ID')
             or os.getenv('CLAUDE_CODE_SESSION_ID') or 'shell-' + str(os.getppid()))
 chat = hashlib.sha256(identity.encode()).hexdigest()
 session = None
 
-ALIAS = {  # UE 5.8 toolset names (checked against the live ATMS editor 2026-11-30)
-    "BP": "editor_toolset.toolsets.blueprint.BlueprintTools",
-    "DSL": "editor_toolset.toolsets.blueprint.BlueprintTools",  # read_graph_dsl / write_graph_dsl / get_graph_dsl_docs
-    "ASSET": "editor_toolset.toolsets.asset.AssetTools",
-    "OBJ": "editor_toolset.toolsets.object.ObjectTools",
-    "ACTOR": "editor_toolset.toolsets.actor.ActorTools",
-    "SCENE": "editor_toolset.toolsets.scene.SceneTools",
-    "LEVEL": "editor_toolset.toolsets.scene.SceneTools",
+ALIAS = {  # UE 5.9 toolset names (checked against the live ATMS editor 2026-12-23)
+    "BP": "BlueprintToolsets.BlueprintToolset",
+    "DSL": "BlueprintToolsets.BlueprintDslToolset",
+    "ABP": "AnimBlueprintToolset.AnimBlueprintDslToolset",
+    "ASSET": "EditorToolset.AssetToolset",
+    "OBJ": "EditorToolset.ObjectToolset",
+    "ACTOR": "EditorToolset.ActorToolset",
+    "SCENE": "EditorToolset.LevelToolset",
+    "LEVEL": "EditorToolset.LevelToolset",
     "APP": "EditorToolset.EditorAppToolset",
-    "LOG": "EditorToolset.LogsToolset",
-    "MAT": "editor_toolset.toolsets.material.MaterialTools",
-    "MI": "editor_toolset.toolsets.material_instance.MaterialInstanceTools",
-    "SKM": "editor_toolset.toolsets.skeletal_mesh.SkeletalMeshTools",
-    "SM": "editor_toolset.toolsets.static_mesh.StaticMeshTools",
-    "DT": "editor_toolset.toolsets.data_table.DataTableTools",
-    "DA": "editor_toolset.toolsets.data_asset.DataAssetTools",
-    "CT": "editor_toolset.toolsets.curve_table.CurveTableTools",
-    "STR": "editor_toolset.toolsets.string_table.StringTableTools",
-    "TEX": "editor_toolset.toolsets.texture.TextureTools",
-    "PRIM": "editor_toolset.toolsets.primitive.PrimitiveTools",
-    "PY": "editor_toolset.toolsets.programmatic.ProgrammaticToolset",
-    "UMG": "UMGToolSet.UMGToolSet",
+    "LOG": "Engine.LogSubsystem",
+    "CON": "Engine.ConsoleSubsystem",
+    "MAT": "EditorToolset.MaterialToolset",
+    "MI": "EditorToolset.MaterialInstanceToolset",
+    "SKM": "EditorToolset.SkeletalMeshToolset",
+    "SM": "EditorToolset.StaticMeshToolset",
+    "DT": "EditorToolset.DataTableToolset",
+    "DA": "EditorToolset.DataAssetToolset",
+    "CT": "EditorToolset.CurveTableToolset",
+    "STR": "EditorToolset.StringTableToolset",
+    "TEX": "EditorToolset.TextureToolset",
+    "SND": "EditorToolset.SoundWaveToolset",
+    "PRIM": "EditorToolset.PrimitiveToolset",
+    "STRUCT": "EditorToolset.UserDefinedStructToolset",
+    "ENUM": "EditorToolset.UserDefinedEnumToolset",
+    "UNDO": "EditorToolset.UndoHistoryToolset",
+    "PY": "editor_toolset.toolsets.python_scripting.PythonScriptingTools",
+    "UMG": "UMGEditor.WidgetBlueprintEditorSubsystem",
     "MVVM": "MVVMToolset.MVVMToolset",
+    "GA": "GASToolsets.GameplayAbilityToolset",
     "GAS": "GASToolsets.AbilitySystemInspectorToolset",
     "ATTR": "GASToolsets.AttributeSetToolset",
     "CUE": "GASToolsets.GameplayCueToolset",
     "TAGS": "GameplayTagsToolset.GameplayTagsToolset",
     "GF": "GameFeaturesToolset.GameFeaturesToolset",
     "CFG": "ConfigSettingsToolset.ConfigSettingsToolset",
-    "BT": "aimodule_toolset.toolsets.behavior_tree.BehaviorTreeTools",
-    "ST": "state_tree_toolset.toolsets.state_tree.StateTreeTools",
+    "BT": "AIModuleToolset.BehaviorTreeToolset",
+    "EQS": "AIModuleToolset.EnvironmentQueryToolset",
+    "ST": "state_tree_toolset.state_tree.StateTreeToolset",
     "PHYS": "PhysicsToolsets.PhysicsAssetToolset",
     "CR": "animation_toolset.toolsets.controlrig.ControlRigTools",
-    "SEQ": "animation_toolset.toolsets.sequencer.SequencerTools",
+    "SEQ": "LevelSequenceEditor.LevelSequenceEditorSubsystem",
+    "IKR": "IKRigEditor.IKRetargeterToolset",
     "SLATE": "SlateInspectorToolset.SlateInspectorToolset",
-    "SEARCH": "SemanticSearchToolset.SemanticSearchToolset",
+    "INPUT": "InputToolset.InputToolset",
+    "LIVE": "LiveCodingToolset.LiveCodingToolset",
+    "CAP": "SceneCaptureToolset.SceneCaptureToolset",
     "TEST": "AutomationTestToolset.AutomationTestToolset",
     "PCG": "PCGToolset.PCGToolset",
 }
-# Not in 5.8: STRUCT, ENUM, UNDO, WANIM, GA (ability graph tools), CON (console), INPUT, LIVE, CAP, EQS, unreal python API.
 
 
 def top(name, args, timeout=300):
@@ -143,16 +153,27 @@ def load_args(a):
     return json.loads(a)
 
 
-PY_PRELUDE = """import json
-_ALIAS = %r
-def ue(spec, **kw):
+PY_PRELUDE = """_ALIAS = %r
+_REFS = %r
+async def ue(spec, **kw):
     head, _, tool = spec.rpartition(".")
-    r = execute_tool(_ALIAS.get(head, head) + "." + tool, json.dumps(kw))
-    try:
-        return r["returnValue"]
-    except Exception:
-        return r
-""" % ALIAS
+    for k in _REFS.intersection(kw):
+        v = kw[k]
+        kw[k] = {"refPath": v} if isinstance(v, str) else [{"refPath": x} if isinstance(x, str) else x for x in v] if isinstance(v, list) else v
+    return await call_tool(_ALIAS.get(head, head) + "." + tool, **kw)
+"""
+
+
+def prelude():
+    """ue() for editor scripts. Only names that are object references in every aliased tool are wrapped."""
+    refs, other = set(), set()
+    cat = catalog()
+    for ts in set(ALIAS.values()):
+        for t in cat.get(ts, {}).get("tools", []):
+            for k, p in t.get("inputSchema", {}).get("properties", {}).items():
+                is_ref = any("refPath" in x.get("properties", {}) for x in (p, p.get("items") or {}))
+                (refs if is_ref else other).add(k)
+    return PY_PRELUDE % (ALIAS, refs - other)
 
 
 def catalog(refresh=False):
@@ -162,11 +183,11 @@ def catalog(refresh=False):
     t = top("list_toolsets", {})
     names = list(dict.fromkeys(re.findall(r"^- ([\w.]+):", t if isinstance(t, str) else "", re.M)))
     names = [n for n in names if "." in n]
-    cat = {}
-    for n in names:
-        one = top("describe_toolset", {"toolset_name": n})
-        if isinstance(one, dict) and 'tools' in one:
-            cat[n] = one
+    reply = top("describe_toolsets", {"toolset_names": names, "include_schemas": True}) if names else t
+    if not isinstance(reply, dict) or "toolsets" not in reply:
+        # Report it: an empty catalog looks like a missing tool.
+        raise SystemExit("Cannot read the tool catalog: " + str(reply)[:300])
+    cat = reply["toolsets"]
     if cat and len(cat) == len(names):
         CATF.parent.mkdir(exist_ok=True)
         tmp = CATF.with_suffix(f'.{os.getpid()}.tmp')
@@ -210,7 +231,7 @@ def main(argv):
         emit(call(rest[0], args), limit, raw)
     elif cmd == "py":  # py file.py | py -c "code"
         code = rest[1] if rest[0] == "-c" else open(rest[0], encoding="utf-8").read()
-        emit(call("PY.execute_tool_script", {"script": PY_PRELUDE + code}), limit, raw)
+        emit(call("PY.execute_python", {"script": {"content": prelude() + code, "language": "Python"}}), limit, raw)
     elif cmd == "tools":  # tools BP [filter]  -> names only
         ts = ALIAS.get(rest[0], rest[0]); flt = rest[1].lower() if len(rest) > 1 else ""
         tl = catalog().get(ts, {}).get("tools", [])
@@ -243,7 +264,6 @@ def main(argv):
         hits.sort()
         print("\n".join(h for _, h in hits[:30]) + ("\n...more, narrow the word" if len(hits) > 30 else ""))
     elif cmd == "sym":  # sym <pattern>  -> unreal python API search, names+signatures only
-        print("not available in UE 5.8 (no unreal python API over MCP)"); return
         r = call("PY.search_symbols", {"pattern": rest[0], "max_results": int(rest[1]) if len(rest) > 1 else 15})
         for s in (r.get("symbols", []) if isinstance(r, dict) else []):
             print(s.get("qualified_name"), "::", s.get("signature", "")[:140])
