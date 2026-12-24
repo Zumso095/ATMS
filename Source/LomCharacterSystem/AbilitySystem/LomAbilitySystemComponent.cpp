@@ -3,42 +3,71 @@
 
 #include "AbilitySystem/LomAbilitySystemComponent.h"
 #include "LomGlobalAbilitySubsystem.h"
-///#include "LomAbilitySystemComponent.h"
+#include "Telekinesis/LomGameplayAbility_Telekinesis.h"
+#include "Telekinesis/LomJellyTKPilot.h"
 
 void ULomAbilitySystemComponent::PressInputWithTag(FGameplayTag InputTag)
 {
-	//UE_LOG(LogTemp, Display, TEXT("Ability activated with tag = %s"), *InputTag.ToString());
-
 	ABILITYLIST_SCOPE_LOCK();
-	for (FGameplayAbilitySpec& item : ActivatableAbilities.Items)
-	{
-		if (item.Ability && item.GetDynamicSpecSourceTags().HasTagExact(InputTag))
-		{
-			TryActivateAbility(item.Handle);
 
-			item.InputPressed = true;
-			AbilitySpecInputPressed(item);
-			//GEngine->AddOnScreenDebugMessage(-1, 10, FColor::Red, "dynamic tag works");
-			//UE_LOG(LogTemp, Display, TEXT("Ability activated with tag = %s"), *InputTag.ToString());
-			
-			
+	// Both TK abilities may share the input tag on the current grant.
+	// Resolve it once, before any legacy ability can change state or move the item.
+	FGameplayAbilitySpec* Hold = ULomGameplayAbility_Telekinesis::FindUniqueGrant(this);
+	const bool bHoldInput = Hold && Hold->GetDynamicSpecSourceTags().HasTagExact(InputTag);
+	if (bHoldInput)
+	{
+		const AActor* Avatar = GetAvatarActor();
+		const auto* Pilot = IsValid(Avatar) ? Avatar->FindComponentByClass<ULomJellyTKPilot>() : nullptr;
+		if (Pilot && Pilot->OwnsGrant(Hold->Handle) && Pilot->TargetsPilot())
+		{
+			const bool bActive = Hold->IsActive() || TryActivateAbility(Hold->Handle);
+			UE_LOG(LogTemp, Display, TEXT("TK05 press tag=%s route=pilot activated=%d pawn=%s"),
+				*InputTag.ToString(), bActive, *GetNameSafe(Avatar));
+			if (bActive && Hold->IsActive())
+			{
+				Hold->InputPressed = true;
+				AbilitySpecInputPressed(*Hold);
+			}
+			return;
+		}
+		if (Pilot) UE_LOG(LogTemp, Display, TEXT("TK05 press tag=%s route=legacy pawn=%s"),
+			*InputTag.ToString(), *GetNameSafe(Avatar));
+	}
+
+	for (FGameplayAbilitySpec& Spec : ActivatableAbilities.Items)
+	{
+		if (Spec.Ability && !Spec.Ability->IsA<ULomGameplayAbility_Telekinesis>()
+			&& Spec.GetDynamicSpecSourceTags().HasTagExact(InputTag))
+		{
+			TryActivateAbility(Spec.Handle);
+			Spec.InputPressed = true;
+			AbilitySpecInputPressed(Spec);
 		}
 	}
 }
 
 void ULomAbilitySystemComponent::ReleaseInputWithTag(FGameplayTag InputTag)
 {
-	//ABILITYLIST_SCOPE_LOCK();
-	for (FGameplayAbilitySpec& item : ActivatableAbilities.Items)
+	ABILITYLIST_SCOPE_LOCK();
+	// Release the original recipient even if the crosshair has since moved.
+	FGameplayAbilitySpec* Hold = ULomGameplayAbility_Telekinesis::FindUniqueGrant(this);
+	const bool bHoldInput = Hold && Hold->GetDynamicSpecSourceTags().HasTagExact(InputTag);
+	if (bHoldInput && Hold->InputPressed)
 	{
-		if (item.Ability && item.GetDynamicSpecSourceTags().HasTagExact(InputTag))
+		Hold->InputPressed = false;
+		AbilitySpecInputReleased(*Hold);
+		return;
+	}
+	for (FGameplayAbilitySpec& Spec : ActivatableAbilities.Items)
+	{
+		// An interrupted pilot has already cleared its flag. Don't forward the
+		// eventual key-up to a sibling on this tag that never saw the press.
+		if (bHoldInput && !Spec.InputPressed) continue;
+		if (Spec.Ability && !Spec.Ability->IsA<ULomGameplayAbility_Telekinesis>()
+			&& Spec.GetDynamicSpecSourceTags().HasTagExact(InputTag))
 		{
-			item.InputPressed = false;
-
-			AbilitySpecInputReleased(item);
-			//GEngine->AddOnScreenDebugMessage(-1, 10, FColor::Red, "dynamic tag works");
-			//TryActivateAbility(item.Handle);
-			//UE_LOG(LogTemp, Display, TEXT("Ability released with tag = %s"), *InputTag.ToString());
+			Spec.InputPressed = false;
+			AbilitySpecInputReleased(Spec);
 		}
 	}
 }

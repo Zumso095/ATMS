@@ -1,0 +1,479 @@
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Components/StaticMeshComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "Misc/ScopeExit.h"
+#include "Telekinesis/LomTKCarryRules.h"
+#include "Telekinesis/LomTelekinesisBody.h"
+
+#include <limits>
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLomTKCarryThresholds, "Lom.Telekinesis.Carry.Thresholds",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLomTKCarryThresholds::RunTest(const FString& Parameters)
+{
+	using LomTKCarryRules::RequiredGrabbers;
+	TestEqual(TEXT("Light cube"), RequiredGrabbers(15.f), 1);
+	TestEqual(TEXT("Measured Chaos mass for the 80 kg beam"), RequiredGrabbers(80.00000763f), 2);
+	TestEqual(TEXT("One additional gram exceeds capacity"), RequiredGrabbers(80.001f), 3);
+	for (int32 Count : {1, 2, 3, 4, 12, 100})
+	{
+		const float Limit = 40.f * Count;
+		TestEqual(FString::Printf(TEXT("Below %d-player limit"), Count), RequiredGrabbers(Limit - 0.01f), Count);
+		TestEqual(FString::Printf(TEXT("At %d-player limit"), Count), RequiredGrabbers(Limit), Count);
+		TestEqual(FString::Printf(TEXT("Above %d-player limit"), Count), RequiredGrabbers(Limit + 0.01f), Count + 1);
+	}
+	TestEqual(TEXT("Zero mass"), RequiredGrabbers(0.f), MAX_int32);
+	TestEqual(TEXT("Negative mass"), RequiredGrabbers(-1.f), MAX_int32);
+	TestEqual(TEXT("Invalid mass"), RequiredGrabbers(std::numeric_limits<float>::quiet_NaN()), MAX_int32);
+	TestEqual(TEXT("Infinite mass"), RequiredGrabbers(std::numeric_limits<float>::infinity()), MAX_int32);
+	TestEqual(TEXT("Quorum overflow"), RequiredGrabbers(MAX_flt), MAX_int32);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLomTKCarryResponse, "Lom.Telekinesis.Carry.Response",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLomTKCarryResponse::RunTest(const FString& Parameters)
+{
+	using LomTKCarryRules::ResponseScale;
+	const float Light = ResponseScale(1.f, 1);
+	const float EightKg = ResponseScale(8.f, 1);
+	const float Medium = ResponseScale(15.f, 1);
+	const float Full = ResponseScale(40.f, 1);
+	const float Beam = ResponseScale(80.f, 2);
+	const float Assisted = ResponseScale(80.f, 3);
+	const float ThreePlayers = ResponseScale(81.f, 3);
+	TestEqual(TEXT("Light load has full response"), Light, 1.f);
+	TestEqual(TEXT("Extra grips cannot exceed full response"), ResponseScale(1.f, 3), 1.f);
+	TestTrue(TEXT("8 kg responds at 76-82% of 1 kg"), EightKg >= 0.76f * Light && EightKg <= 0.82f * Light);
+	TestTrue(TEXT("Increasing the load slows the response"), Light > EightKg && EightKg > Medium && Medium > Full);
+	TestTrue(TEXT("Capacity retains a controllable response"), Full >= 0.58f && Full <= 0.63f);
+	TestEqual(TEXT("Same load per player gives the same response"), Beam, Full);
+	TestTrue(TEXT("A third player helps"), Beam < Assisted && Assisted < Medium);
+	TestTrue(TEXT("81 kg shared by three responds like 27 kg each"), Full < ThreePlayers
+		&& ThreePlayers < Assisted && ThreePlayers == ResponseScale(27.f, 1));
+	TestEqual(TEXT("No active grips"), ResponseScale(1.f, 0), 0.f);
+	TestEqual(TEXT("Negative grip count"), ResponseScale(1.f, -1), 0.f);
+	TestEqual(TEXT("Zero mass"), ResponseScale(0.f, 1), 0.f);
+	TestEqual(TEXT("Negative mass"), ResponseScale(-1.f, 1), 0.f);
+	TestEqual(TEXT("Invalid mass"), ResponseScale(std::numeric_limits<float>::quiet_NaN(), 1), 0.f);
+	TestEqual(TEXT("Infinite mass"), ResponseScale(std::numeric_limits<float>::infinity(), 1), 0.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLomTKCarryStepResponse, "Lom.Telekinesis.Carry.StepResponse",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLomTKCarryStepResponse::RunTest(const FString& Parameters)
+{
+	// Isolate the response curve with a 150 cm horizontal step at 60 Hz.
+	// No Chaos contacts, target blending, replicated motion or display filtering.
+	struct FResult
+	{
+		float PeakAcceleration = 0.f;
+		int32 StepsTo90 = 0;
+	};
+	const auto Measure = [](float MassKg, int32 Grips)
+	{
+		constexpr float Dt = 1.f / 60.f;
+		constexpr float Distance = 150.f;
+		const float Scale = LomTKCarryRules::ResponseScale(MassKg, Grips);
+		const float Stiffness = 100.f * FMath::Square(Scale);
+		const float Damping = 16.f * Scale;
+		const float Gain = 1.f / (1.f + Dt * (Damping + Stiffness * Dt));
+		float Position = 0.f;
+		float Speed = 0.f;
+		FResult Result;
+		for (int32 Step = 1; Step <= 120; ++Step)
+		{
+			const float Target = FMath::Min(Distance, Step * Dt * 600.f * Scale);
+			const float Acceleration = Gain * (Stiffness * (Target - Position) - Damping * Speed);
+			Result.PeakAcceleration = FMath::Max(Result.PeakAcceleration, Acceleration);
+			Speed += Acceleration * Dt;
+			Position += Speed * Dt;
+			if (Position >= 0.9f * Distance)
+			{
+				Result.StepsTo90 = Step;
+				break;
+			}
+		}
+		return Result;
+	};
+	const FResult Light = Measure(1.f, 1);
+	const FResult EightKg = Measure(8.f, 1);
+	const FResult Medium = Measure(15.f, 1);
+	const FResult Full = Measure(40.f, 1);
+	const FResult Beam = Measure(80.f, 2);
+	TestTrue(TEXT("8 kg reduces peak acceleration by at least 25%"), EightKg.PeakAcceleration <= 0.75f * Light.PeakAcceleration);
+	TestTrue(TEXT("8 kg takes at least 20% longer to reach 90%"), EightKg.StepsTo90 >= 1.2f * Light.StepsTo90);
+	TestTrue(TEXT("Heavier loads accelerate less"), EightKg.PeakAcceleration > Medium.PeakAcceleration
+		&& Medium.PeakAcceleration > Full.PeakAcceleration && Full.PeakAcceleration > 0.f);
+	TestTrue(TEXT("Heavier loads take longer to reach 90%"), Light.StepsTo90 > 0
+		&& EightKg.StepsTo90 < Medium.StepsTo90 && Medium.StepsTo90 < Full.StepsTo90);
+	TestEqual(TEXT("Shared beam reaches 90% at the same time as 40 kg solo"), Beam.StepsTo90, Full.StepsTo90);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLomTKPullLimits, "Lom.Telekinesis.Carry.PullLimits",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLomTKPullLimits::RunTest(const FString& Parameters)
+{
+	using namespace LomTKCarryRules;
+	constexpr float Dt = 1.f / 60.f;
+	const FPullResponse Light = MakePullResponse(1.f, 1, 10.f, Dt, 100.f, 16.f);
+	const FPullResponse Box = MakePullResponse(8.f, 1, 10.f, Dt, 100.f, 16.f);
+	TestEqual(TEXT("Compensate actual mesh damping"), Light.DampingCompensation, 10.f);
+	TestEqual(TEXT("No compensation without mesh damping"),
+		MakePullResponse(8.f, 1, 0.f, Dt, 100.f, 16.f).DampingCompensation, 0.f);
+	const FPullResponse HighDrag = MakePullResponse(8.f, 1, 40.f, Dt, 100.f, 16.f);
+	TestEqual(TEXT("Never compensate more than anchor damping"), HighDrag.DampingCompensation, HighDrag.Damping);
+	TestTrue(TEXT("Heavier loads mildly reduce target speed"), Box.SpeedScale > 0.8f && Box.SpeedScale < Light.SpeedScale);
+	const FVector Error(150, 150, 0);
+	const FVector Pull = Box.Acceleration(Error, FVector::ZeroVector);
+	TestTrue(TEXT("Limit diagonal pull by total magnitude"),
+		FMath::IsNearlyEqual(Pull.Size(), static_cast<double>(Box.MaxAcceleration), 0.01));
+	TestTrue(TEXT("Heavier load limits acceleration"), Box.MaxAcceleration < 0.75f * Light.MaxAcceleration);
+	TestTrue(TEXT("Sharing 16 kg gives the same limit as 8 kg solo"),
+		MakePullResponse(16.f, 2, 10.f, Dt, 100.f, 16.f).Acceleration(Error, FVector::ZeroVector).Equals(Pull));
+	const auto Inactive = [&](const FPullResponse& Response)
+	{
+		return Response.SpeedScale == 0.f && Response.DampingCompensation == 0.f
+			&& Response.Acceleration(Error, FVector::ForwardVector).IsZero();
+	};
+	const float Invalid = std::numeric_limits<float>::quiet_NaN();
+	const float Infinity = std::numeric_limits<float>::infinity();
+	TestTrue(TEXT("Invalid mass"), Inactive(MakePullResponse(Invalid, 1, 10.f, Dt, 100.f, 16.f)));
+	TestTrue(TEXT("Missing grips"), Inactive(MakePullResponse(8.f, 0, 10.f, Dt, 100.f, 16.f)));
+	TestTrue(TEXT("Negative drag"), Inactive(MakePullResponse(8.f, 1, -1.f, Dt, 100.f, 16.f)));
+	TestTrue(TEXT("Invalid drag"), Inactive(MakePullResponse(8.f, 1, Invalid, Dt, 100.f, 16.f)));
+	TestTrue(TEXT("Paused simulation"), Inactive(MakePullResponse(8.f, 1, 10.f, 0.f, 100.f, 16.f)));
+	TestTrue(TEXT("Invalid timestep"), Inactive(MakePullResponse(8.f, 1, 10.f, Infinity, 100.f, 16.f)));
+	TestTrue(TEXT("Invalid stiffness"), Inactive(MakePullResponse(8.f, 1, 10.f, Dt, Infinity, 16.f)));
+	TestTrue(TEXT("Invalid anchor damping"), Inactive(MakePullResponse(8.f, 1, 10.f, Dt, 100.f, Invalid)));
+	FVector InvalidVector = FVector::ZeroVector;
+	InvalidVector.X = Invalid;
+	TestTrue(TEXT("Invalid target"), Box.Acceleration(InvalidVector, FVector::ZeroVector).IsZero());
+	TestTrue(TEXT("Invalid velocity"), Box.Acceleration(Error, InvalidVector).IsZero());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLomTKPullTracking, "Lom.Telekinesis.Carry.PullTracking",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLomTKPullTracking::RunTest(const FString& Parameters)
+{
+	using namespace LomTKCarryRules;
+	// One horizontal axis through the centre of mass. Model linear drag explicitly,
+	// independent of gravity, contacts, target packets and client presentation.
+	struct FResult
+	{
+		double PeakAcceleration = 0.;
+		int32 StepsTo90 = 0;
+		double StepOvershootCm = 0.;
+		double LagCm = 0.;
+		double OvershootCm = 0.;
+		double StopErrorCm = 0.;
+		double StopSpeed = 0.;
+	};
+	const auto Measure = [](float MassKg, int32 Hz, EPullModel Model)
+	{
+		constexpr float Drag = 10.f;
+		const float Dt = 1.f / Hz;
+		const auto Pull = MakePullResponse(MassKg, 1, Drag, Dt, 100.f, 16.f, Model);
+		const auto Advance = [&](double Target, double& Position, double& Speed)
+		{
+			const FVector Error(Target - Position, 0, 0);
+			const FVector Velocity(Speed, 0, 0);
+			double Acceleration;
+			if (Model == EPullModel::TK10)
+			{
+				const auto Forces = Pull.ResolveForces(Error, Velocity, Velocity, FVector(0, 0, 980), MassKg, 0., 210000.f);
+				Acceleration = (Forces.AtAnchor.X + Forces.AtCenter.X) / MassKg - Drag * Speed;
+			}
+			else
+			{
+				Acceleration = Pull.Acceleration(Error, Velocity).X + (Pull.DampingCompensation - Drag) * Speed;
+			}
+			Speed += Acceleration * Dt;
+			Position += Speed * Dt;
+			return Acceleration;
+		};
+
+		FResult Result;
+		double Position = 0., Speed = 0.;
+		for (int32 Step = 1; Step <= Hz; ++Step)
+		{
+			const double Target = FMath::Min(150., Step * Dt * 600. * Pull.SpeedScale);
+			Result.PeakAcceleration = FMath::Max(Result.PeakAcceleration, Advance(Target, Position, Speed));
+			if (Position >= 135. && !Result.StepsTo90) Result.StepsTo90 = Step;
+			Result.StepOvershootCm = FMath::Max(Result.StepOvershootCm, Position - 150.);
+		}
+
+		// Track 100 cm/s for two seconds, then hold the final point for one second.
+		Position = Speed = 0.;
+		for (int32 Step = 1; Step <= 2 * Hz; ++Step) Advance(Step * 100. / Hz, Position, Speed);
+		Result.LagCm = 200. - Position;
+		for (int32 Step = 1; Step <= Hz; ++Step)
+		{
+			Advance(200., Position, Speed);
+			Result.OvershootCm = FMath::Max(Result.OvershootCm, Position - 200.);
+		}
+		Result.StopErrorCm = FMath::Abs(Position - 200.);
+		Result.StopSpeed = FMath::Abs(Speed);
+		return Result;
+	};
+	for (int32 Hz : {60, 12})
+	{
+		const FResult Light = Measure(1.f, Hz, EPullModel::TK09);
+		const FResult Box = Measure(8.f, Hz, EPullModel::TK09);
+		const FString Rate = FString::Printf(TEXT("%d Hz "), Hz);
+		TestTrue(Rate + TEXT("8 kg accelerates more slowly"), Box.PeakAcceleration > 0.
+			&& Box.PeakAcceleration < 0.85 * Light.PeakAcceleration);
+		TestTrue(Rate + TEXT("8 kg reaches 90% later"), Light.StepsTo90 > 0 && Box.StepsTo90 > Light.StepsTo90);
+		TestTrue(Rate + TEXT("Both track without excessive lag"), Light.LagCm > 0. && Light.LagCm < Box.LagCm
+			&& Box.LagCm < (Hz == 60 ? 20. : 30.));
+		TestTrue(Rate + TEXT("No large overshoot"), Light.OvershootCm < 2. && Box.OvershootCm < 2.);
+		TestTrue(Rate + TEXT("Both settle within one second"), Light.StopErrorCm < 1. && Box.StopErrorCm < 1.
+			&& Light.StopSpeed < 4. && Box.StopSpeed < 4.);
+	}
+	for (int32 Hz : {60, 30, 12})
+	{
+		double PreviousPeak = 0.;
+		double PreviousLag = 0.;
+		for (float Mass : {1.f, 5.f, 8.f, 20.f, 40.f})
+		{
+			const FResult Prior = Measure(Mass, Hz, EPullModel::TK09);
+			const FResult Current = Measure(Mass, Hz, EPullModel::TK10);
+			const FString Case = FString::Printf(TEXT("%d Hz %.0f kg "), Hz, Mass);
+			TestTrue(Case + TEXT("TK10 closes a 150 cm step sooner"), Current.StepsTo90 > 0
+				&& (Prior.StepsTo90 == 0 || Current.StepsTo90 < Prior.StepsTo90));
+			TestTrue(Case + TEXT("At least 20% less tracking lag"), Current.LagCm > 0. && Current.LagCm < 0.8 * Prior.LagCm);
+			TestTrue(Case + TEXT("No large overshoot or residual drift"), Current.StepOvershootCm < 2.
+				&& Current.OvershootCm < 1. && Current.StopErrorCm < 0.1 && Current.StopSpeed < 1.);
+			TestTrue(Case + TEXT("Heavier loads accelerate less and follow more slowly"),
+				(PreviousPeak == 0. || Current.PeakAcceleration < PreviousPeak) && Current.LagCm > PreviousLag);
+			PreviousPeak = Current.PeakAcceleration;
+			PreviousLag = Current.LagCm;
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLomTKOffCenterHold, "Lom.Telekinesis.Carry.OffCenterHold",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLomTKOffCenterHold::RunTest(const FString& Parameters)
+{
+	using namespace LomTKCarryRules;
+	const FVector Lift(0, 0, 980);
+	const FVector Zero = FVector::ZeroVector;
+	constexpr float Limit = 210000.f;
+	for (int32 Hz : {60, 30, 12})
+	{
+		const float Dt = 1.f / Hz;
+		for (float Mass : {5.f, 20.f})
+		{
+			const auto Pull = MakePullResponse(Mass, 1, 10.f, Dt, 100.f, 16.f, EPullModel::TK10);
+			for (double Leverage : {1.5, 4.5, 30.})
+			{
+				const auto Idle = Pull.ResolveForces(Zero, Zero, Zero, Lift, Mass, Leverage, Limit);
+				TestTrue(TEXT("No torque or net acceleration at rest"),
+					Idle.AtAnchor.IsZero() && Idle.AtCenter.Equals(Lift * Mass));
+				const auto Move = Pull.ResolveForces(FVector(5, 0, 0), Zero, Zero, Lift, Mass, Leverage, Limit);
+				TestTrue(TEXT("Off-centre pull still rotates the mesh"), Move.AtAnchor.X > 0.);
+				TestTrue(TEXT("Reducing torque preserves full translational force"),
+					FMath::IsNearlyEqual(Move.AtAnchor.X + Move.AtCenter.X, 5. * Pull.Stiffness * Mass, 0.001));
+
+				// One tangential axis, with the point velocity split into translation and spin.
+				// Start five cm away and hold the same target. Measure the entire second second.
+				double Offset = 5., Speed = 0., Spin = 0., Residual = 0.;
+				for (int32 Step = 0; Step < 2 * Hz; ++Step)
+				{
+					const auto Forces = Pull.ResolveForces(FVector(-Offset, 0, 0), FVector(Speed + Spin, 0, 0),
+						FVector(Speed, 0, 0), Lift, Mass, Leverage, Limit);
+					Speed += ((Forces.AtAnchor.X + Forces.AtCenter.X) / Mass - 10. * Speed) * Dt;
+					Spin = (Spin + Forces.AtAnchor.X / Mass * Leverage * Dt) * FMath::Exp(-18. * Dt);
+					Offset += (Speed + Spin) * Dt;
+					if (Step >= Hz) Residual = FMath::Max(Residual, FMath::Abs(Offset));
+				}
+				TestTrue(TEXT("Off-centre hold settles without persistent jitter"), FMath::IsFinite(Offset) && Residual < 0.05);
+			}
+		}
+	}
+
+	const auto Solo = MakePullResponse(40.f, 1, 10.f, 1.f / 60.f, 100.f, 16.f, EPullModel::TK10);
+	const auto Pair = MakePullResponse(80.f, 2, 10.f, 1.f / 60.f, 100.f, 16.f, EPullModel::TK10);
+	const auto Shared = Pair.ResolveForces(Zero, Zero, Zero, Lift, 40.f, 1.5, Limit);
+	TestTrue(TEXT("Two grips support the body once"), (Shared.AtCenter * 2.).Equals(Lift * 80.));
+	TestEqual(TEXT("Equal mass per player keeps equal response"), Solo.Stiffness, Pair.Stiffness);
+	const FVector Fast(900, 0, 0);
+	const auto Braking = Pair.ResolveForces(Zero, Fast, Fast, Lift, 40.f, 4.5, Limit);
+	TestTrue(TEXT("Braking respects per-grip budget and preserves support"),
+		Braking.AtAnchor.Size() + Braking.AtCenter.Size() <= Limit + 0.01 && Braking.AtCenter.Z == Lift.Z * 40.);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLomTKMotionSmootherTest, "Lom.Telekinesis.Carry.MotionSmoother",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLomTKMotionSmootherTest::RunTest(const FString& Parameters)
+{
+	constexpr float Dt = 1.f / 60.f;
+	constexpr double Radius = 20.;
+	constexpr double MaxOffset = 4.;
+	constexpr double TauMs = 55.;
+	FLomMotionSmoother Smoother;
+	const FTransform Start = FTransform::Identity;
+	const FTransform Target(FQuat(FVector::UpVector, 0.35), FVector(12, 0, 0));
+	const FTransform Visual = Smoother.Step(Start, Target, FVector::ZeroVector, FVector::ZeroVector,
+		Radius, MaxOffset, TauMs, 1., Dt, false);
+	const double Distance = FVector::Dist(Visual.GetLocation(), Target.GetLocation());
+	const double Angle = Visual.GetRotation().AngularDistance(Target.GetRotation());
+	TestTrue(TEXT("Correction advances part way to the target"), Visual.GetLocation().X > 0.
+		&& Visual.GetLocation().X < Target.GetLocation().X);
+	TestTrue(TEXT("Rotation is smoothed too"), Angle > 0. && Angle < 0.35);
+	TestTrue(TEXT("Translation and rotation share one error budget"), Distance + Radius * Angle <= MaxOffset + 1.e-4);
+
+	// Exact angular velocity in radians per second should account for the entire turn.
+	const FVector Spin(0, 0, 3.);
+	const FTransform Turn(FQuat(FVector::UpVector, Spin.Z * Dt), FVector::ZeroVector);
+	const FTransform Follow = Smoother.Step(Start, Turn, FVector::ZeroVector, Spin,
+		Radius, MaxOffset, TauMs, 1., Dt, false);
+	TestTrue(TEXT("A steady turn needs no correction"), Follow.Equals(Turn, 1.e-6));
+
+	// Replay the same small sample to make residual linear and angular velocity observable.
+	const FTransform Sample(FQuat(FVector::UpVector, 0.06), FVector(2, 0, 0));
+	const FVector Speed(60, 0, 0);
+	const auto Probe = [&]()
+	{
+		return Smoother.Step(Start, Sample, Speed, Spin, Radius, MaxOffset, TauMs, 1., Dt, true);
+	};
+	Smoother.Reset();
+	const FTransform Fresh = Probe();
+	const FTransform Warm = Probe();
+	TestTrue(TEXT("Velocity filter accumulates linear history"), Warm.GetLocation().X > Fresh.GetLocation().X);
+	TestTrue(TEXT("Velocity filter accumulates angular history"),
+		Warm.GetRotation().AngularDistance(Sample.GetRotation()) < Fresh.GetRotation().AngularDistance(Sample.GetRotation()));
+	Smoother.Reset();
+	TestTrue(TEXT("Explicit reset clears both velocities"), Probe().Equals(Fresh, 1.e-6));
+
+	const auto CheckBreak = [&](const TCHAR* Label, const FTransform& NewTarget, float StepSeconds)
+	{
+		const FTransform After = Smoother.Step(Start, NewTarget, Speed, Spin, Radius, MaxOffset, TauMs, 1., StepSeconds, true);
+		TestTrue(FString::Printf(TEXT("%s returns physical pose"), Label), After.Equals(NewTarget, 1.e-6));
+		TestTrue(FString::Printf(TEXT("%s clears both velocities"), Label), Probe().Equals(Fresh, 1.e-6));
+	};
+	CheckBreak(TEXT("100 ms pause"), Sample, 0.1f);
+	CheckBreak(TEXT("50 cm jump"), FTransform(FVector(50, 0, 0)), Dt);
+	CheckBreak(TEXT("Large rotation alone"), FTransform(FQuat(FVector::UpVector, 2.6), FVector::ZeroVector), Dt);
+	CheckBreak(TEXT("Matching poses"), Start, Dt);
+
+	FLomMotionSmoother Reference;
+	const double Alpha = 1. - FMath::Exp(-Dt / 0.045);
+	const FTransform Control = Reference.Step(Start, Sample, Speed, Spin, Radius, MaxOffset, 45., 1., Dt, true, true);
+	TestTrue(TEXT("TK06 filters velocity before positional correction"),
+		FMath::IsNearlyEqual(Control.GetLocation().X, 2. * Alpha + Speed.X * Dt * Alpha * (1. - Alpha), 1.e-6));
+	TestFalse(TEXT("Small TK06 sample is inside the error budget"), Reference.WasLimited());
+	Reference.Step(Start, Target, Speed, Spin, Radius, MaxOffset, 45., 1., Dt, true, true);
+	TestTrue(TEXT("Large TK06 correction is limited"), Reference.WasLimited());
+	Reference.Reset();
+	TestFalse(TEXT("Reset clears the previous limit flag"), Reference.WasLimited());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLomTKCarryMassChange, "Lom.Telekinesis.Carry.MassChange",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLomTKCarryMassChange::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("World"), World)) return false;
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+
+	const FTransform Spawn(FVector(300, 0, 100));
+	auto* Body = World->SpawnActorDeferred<ALomTelekinesisBody>(ALomTelekinesisBody::StaticClass(),
+		Spawn, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!TestNotNull(TEXT("Beam"), Body)) return false;
+	Body->ConfigureTrial(true, false);
+	Body->FinishSpawning(Spawn);
+	if (!Body->IsActorInitialized()) Body->PostInitializeComponents();
+	const FVector Center = Body->GetActorLocation();
+	APawn* Players[3] = {};
+	for (int32 I = 0; I < 3; ++I)
+	{
+		Players[I] = World->SpawnActor<APawn>();
+		auto* Controller = World->SpawnActor<APlayerController>();
+		if (!Players[I] || !Controller)
+		{
+			AddError(TEXT("Could not spawn participant"));
+			return false;
+		}
+		Controller->Possess(Players[I]);
+	}
+	const auto Step = [Body]() { Body->Tick(1.f / 60.f); };
+	const auto Grip = [&](int32 I)
+	{
+		const FVector Anchor = Center + FVector(0, (I - 1) * 90, 0);
+		return Body->TryGrip(Players[I], 1, Anchor, Anchor + FVector(150, 0, 100));
+	};
+	const auto Vote = [&](int32 I) { return Body->RequestThrow(Players[I], 1, FVector::ForwardVector); };
+
+	TestTrue(TEXT("First anchor"), Grip(0));
+	TestFalse(TEXT("One pawn cannot supply two grips"), Grip(0));
+	Step();
+	TestEqual(TEXT("One cannot pull 80 kg"), Body->GetLastForceCount(), 0);
+	TestFalse(TEXT("No solo vote"), Vote(0));
+	TestTrue(TEXT("Second anchor"), Grip(1));
+	Step();
+	TestEqual(TEXT("Two can lift 80 kg"), Body->GetLastForceCount(), 2);
+	TestTrue(TEXT("First vote"), Vote(0));
+	TestEqual(TEXT("One vote pending at 80 kg"), Body->GetPendingThrowCount(), 1);
+	Body->GetMesh()->SetMassOverrideInKg(NAME_None, 60.f);
+	Step();
+	TestEqual(TEXT("60 kg still requires two players"), Body->GetMinGrabbers(), 2);
+	TestEqual(TEXT("Both players keep pulling at 60 kg"), Body->GetLastForceCount(), 2);
+	TestEqual(TEXT("Changing load cancels votes even at the same minimum"), Body->GetPendingThrowCount(), 0);
+	TestEqual(TEXT("No impulse after changing load"), Body->GetThrowCount(), 0);
+	TestTrue(TEXT("The same player may vote again at 60 kg"), Vote(0));
+	TestEqual(TEXT("Only the fresh 60 kg vote is pending"), Body->GetPendingThrowCount(), 1);
+	Body->GetMesh()->SetMassOverrideInKg(NAME_None, 40.f);
+	Step();
+	TestEqual(TEXT("Lower minimum detected before throw"), Body->GetMinGrabbers(), 1);
+	TestEqual(TEXT("Lower minimum cannot complete an old vote"), Body->GetThrowCount(), 0);
+	TestEqual(TEXT("Votes cleared on decrease"), Body->GetPendingThrowCount(), 0);
+
+	TestTrue(TEXT("Fresh vote at 40 kg"), Vote(0));
+	Body->GetMesh()->SetMassOverrideInKg(NAME_None, 81.f);
+	Body->RefreshCarryRequirements();
+	TestEqual(TEXT("Higher minimum published"), Body->GetMinGrabbers(), 3);
+	TestEqual(TEXT("Votes cleared on increase"), Body->GetPendingThrowCount(), 0);
+	Step();
+	TestEqual(TEXT("Both anchors kept"), Body->GetGripCount(), 2);
+	TestEqual(TEXT("No forces for two at 81 kg"), Body->GetLastForceCount(), 0);
+	TestEqual(TEXT("No impulse on increase"), Body->GetThrowCount(), 0);
+	TestTrue(TEXT("Third anchor"), Grip(2));
+	Step();
+	TestEqual(TEXT("Three forces"), Body->GetLastForceCount(), 3);
+	TestTrue(TEXT("First of three votes"), Vote(0));
+	TestTrue(TEXT("Second of three votes"), Vote(1));
+	Step();
+	TestEqual(TEXT("Two cannot throw 81 kg"), Body->GetThrowCount(), 0);
+	Body->ReleaseGrip(Players[2], 1);
+	Step();
+	TestEqual(TEXT("Loss stops all forces"), Body->GetLastForceCount(), 0);
+	TestEqual(TEXT("Loss cancels votes"), Body->GetPendingThrowCount(), 0);
+	TestTrue(TEXT("Third player returns"), Body->TryGrip(Players[2], 2, Center, Center));
+	Step();
+	TestEqual(TEXT("Three forces restored"), Body->GetLastForceCount(), 3);
+	TestEqual(TEXT("No votes restored"), Body->GetPendingThrowCount(), 0);
+	return true;
+}
+
+#endif
