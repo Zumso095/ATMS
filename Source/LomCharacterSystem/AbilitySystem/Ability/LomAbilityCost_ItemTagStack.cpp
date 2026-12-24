@@ -5,6 +5,7 @@
 #include "AbilitySystem/LomAbilitySystemComponent.h"
 #include "Equipment/LomEquipmentItemInstance.h"
 #include "Equipment/LomGameplayAbility_FromEquipment.h"
+#include "Equipment/LomEquipmentItemInstance.h"
 #include "Inventory/LomInventoryItemInstance.h"
 
 bool ULomAbilityCost_ItemTagStack::CheckCost(const ULomGameplayAbility* Ability, const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, OUT FGameplayTagContainer* OptionalRelevantTags) const
