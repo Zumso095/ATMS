@@ -20,6 +20,8 @@ public:
 	virtual void PreInitializeComponents() override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(EEndPlayReason::Type EndPlayReason) override;
+	virtual float GetNetPriority(const FVector& ViewPos, const FVector& ViewDir, AActor* Viewer,
+		AActor* ViewTarget, UActorChannel* InChannel, float Time, bool bLowBandwidth) override;
 	
 	// TagStack
 	UFUNCTION(BlueprintCallable)

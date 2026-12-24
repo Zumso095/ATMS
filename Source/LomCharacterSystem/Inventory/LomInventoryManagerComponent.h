@@ -61,7 +61,7 @@ public:
 
 
 	UFUNCTION(BlueprintCallable)
-	TArray<FInventoryItemsList>& GetAllItems();
+	const TArray<FInventoryItemsList>& GetAllItems();
 
 	UFUNCTION(BlueprintCallable)
 	int32 GetInventoryItemsAmount();
@@ -103,6 +103,17 @@ public:
 	void SetSlotsLimit(int32 Count);
 
 private:
+	friend class ULomQuickBarComponent;
+	friend class FLomInventoryDuplicateInstanceTest;
+
+	// Inventory and slot delegates may read the committed state but must not re-enter a mutation.
+	bool bMutationInProgress = false;
+	ULomInventoryItemInstance* CreateItemInstance(TSubclassOf<ULomInventoryItemDefinition> ItemDefinition, int32 Count);
+	ULomInventoryItemInstance* IncreaseStack(ULomInventoryItemInstance* Item, int32 Count);
+	int32 FindUniqueEntry(ULomInventoryItemInstance* Item) const;
+	ULomInventoryItemInstance* AddItemInstanceInternal(ULomInventoryItemInstance* ItemInstance, bool Stack, int32& PreviousAmount);
+	bool RemoveItemByInstanceFullInternal(ULomInventoryItemInstance* ItemInstance);
+
 	UPROPERTY(Replicated)
 	TArray<FInventoryItemsList> ItemsList;
 

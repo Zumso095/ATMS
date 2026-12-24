@@ -3,6 +3,7 @@
 
 #include "AbilitySystem/Ability/LomAbilityCost_ItemTagStack.h"
 #include "AbilitySystem/LomAbilitySystemComponent.h"
+#include "Equipment/LomEquipmentItemInstance.h"
 #include "Equipment/LomGameplayAbility_FromEquipment.h"
 #include "Inventory/LomInventoryItemInstance.h"
 

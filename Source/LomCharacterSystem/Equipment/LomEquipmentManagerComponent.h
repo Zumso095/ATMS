@@ -73,6 +73,10 @@ public:
 	void OnRep_EquippedItems(const TArray<ULomEquipmentItemInstance*>& OldItems);
 
 private:
+	TSet<ULomEquipmentItemInstance*> Deinitializing;
+	TSet<ULomInventoryItemInstance*> UnequippingItems;
+	bool IsUnequippingItem(ULomInventoryItemInstance* Item) const;
+	bool UnEquipInstanceInternal(ULomEquipmentItemInstance* Instance);
 
 	UFUNCTION()
 	void OnInventoryItemRemoved(ULomInventoryItemInstance* InventoryItemInstance);

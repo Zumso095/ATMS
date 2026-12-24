@@ -7,6 +7,8 @@
 #include "LomQuickBarComponent.generated.h"
 
 class ULomInventoryItemInstance;
+class ULomInventoryItemDefinition;
+class ULomInventoryManagerComponent;
 class ULomEquipmentItemInstance;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnSlotAddedDelegate, ULomInventoryItemInstance*, InventoryItemInstance, int32, Index);
@@ -78,9 +80,33 @@ public:
 	UFUNCTION(BlueprintCallable)
 	int32 GetCurrentSlotIndex();
 
-	
+	// Synchronous server exchange. Restore individual tag stacks on the unpublished item before committing.
+	ULomInventoryItemInstance* PreparePickup(AActor* Pickup, TSubclassOf<ULomInventoryItemDefinition> ItemDefinition,
+		int32 Index, ULomInventoryItemInstance*& OutExpectedOld);
+
+	// Pass a freshly spawned drop only when replacing an item. On failure the temporary actor is discarded.
+	// After a successful commit the caller applies the pickup effects and destroys the original pickup.
+	bool CommitPickup(AActor* Pickup, int32 Index, ULomInventoryItemInstance* ExpectedOld,
+		ULomInventoryItemInstance* Prepared, AActor* DroppedActor);
+	bool CommitDrop(ULomInventoryItemInstance* Item, AActor* DroppedActor);
 
 private:
+	struct FPendingPickup
+	{
+		TWeakObjectPtr<AActor> Source;
+		TWeakObjectPtr<ULomInventoryItemInstance> Prepared;
+		TWeakObjectPtr<ULomInventoryItemInstance> ExpectedOld;
+		int32 Index = INDEX_NONE;
+	};
+	FPendingPickup PendingPickup;
+	bool bSlotMutationInProgress = false;
+	bool CanMutateSlots() const;
+	bool CanUseWorldItem(const AActor* Actor) const;
+	ULomInventoryManagerComponent* CheckPickup(AActor* Pickup, int32 Index, int32& OutEntryIndex) const;
+	void PublishExchange(ULomInventoryManagerComponent& Inventory, int32 EntryIndex, int32 SlotIndex,
+		ULomInventoryItemInstance* OldItem, ULomInventoryItemInstance* NewItem, AActor* DroppedActor);
+	void RemoveFromSlotInternal(ULomInventoryItemInstance* Item);
+
 	UPROPERTY(ReplicatedUsing = "OnRep_SlotsChanged")
 	TArray<ULomInventoryItemInstance*> Slots;
 

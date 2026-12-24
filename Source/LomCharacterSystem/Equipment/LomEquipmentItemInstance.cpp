@@ -4,6 +4,7 @@
 #include "Equipment/LomEquipmentItemInstance.h"
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystemComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "AbilitySystem/LomAbilitySet.h"
 #include "Equipment/LomEquipmentItemDefinition.h"
 #include "Equipment/LomEquipmentManagerComponent.h"
@@ -72,70 +73,68 @@ void ULomEquipmentItemInstance::DeInitInstance()
 	UnEquipped();
 }
 
+namespace
+{
+	bool TryAttachEquipmentToSocket(AActor* Actor, AActor* Owner, FName SocketName, const FTransform& Offset)
+	{
+		if (SocketName.IsNone() || !IsValid(Owner))
+		{
+			return false;
+		}
+
+		TArray<USkeletalMeshComponent*> Meshes;
+		Owner->GetComponents(USkeletalMeshComponent::StaticClass(), Meshes);
+		for (USkeletalMeshComponent* Mesh : Meshes)
+		{
+			if (IsValid(Mesh) && Mesh->DoesSocketExist(SocketName) &&
+				Actor->AttachToComponent(Mesh, FAttachmentTransformRules::KeepRelativeTransform, SocketName))
+			{
+				Actor->SetActorRelativeTransform(Offset);
+				return true;
+			}
+		}
+		return false;
+	}
+}
+
 void ULomEquipmentItemInstance::SpawnActor(const ULomEquipmentItemDefinition* EquipmentDefinition, AActor* owner)
 {
-	for (const FLomEquipmentActorPresetToSpawn& actorPreset : EquipmentDefinition->ActorsToSpawn)
+	for (const FLomEquipmentActorPresetToSpawn& Preset : EquipmentDefinition->ActorsToSpawn)
 	{
-		AActor* spawnedActor = GetWorld()->SpawnActorDeferred<AActor>(actorPreset.ActorClass, FTransform::Identity, GetOwnerActor());
-		if (spawnedActor )
+		AActor* Actor = GetWorld()->SpawnActorDeferred<AActor>(Preset.ActorClass, FTransform::Identity, GetOwnerActor());
+		if (!IsValid(Actor))
 		{
-			//spawnedActor->SetInstigator(GetOwnerPawn());
-			spawnedActor->FinishSpawning(FTransform::Identity);
-			SpawnedActors.Add(spawnedActor);
-			if (!actorPreset.SocketToAttach.IsNone())
-			{
-				TArray<USkeletalMeshComponent*> smcOuter;
-				owner->GetComponents(USkeletalMeshComponent::StaticClass(), smcOuter);
-				for (USkeletalMeshComponent* sm : smcOuter)
-				{
-					if (sm->DoesSocketExist(actorPreset.SocketToAttach))
-					{
-						spawnedActor->AttachToComponent(sm, FAttachmentTransformRules::KeepRelativeTransform, actorPreset.SocketToAttach);
-						spawnedActor->SetActorRelativeTransform(actorPreset.Offset);
-						return;
-					}
-				}
-			}
-			
-			spawnedActor->AttachToActor(owner, FAttachmentTransformRules::KeepRelativeTransform, actorPreset.SocketToAttach);
+			continue;
+		}
+		Actor->FinishSpawning(FTransform::Identity);
+		if (!IsValid(Actor))
+		{
+			continue;
+		}
 
-			
-			
-
+		SpawnedActors.Add(Actor);
+		if (!TryAttachEquipmentToSocket(Actor, owner, Preset.SocketToAttach, Preset.Offset))
+		{
+			Actor->AttachToActor(owner, FAttachmentTransformRules::KeepRelativeTransform, Preset.SocketToAttach);
 		}
 	}
-	
-	
 }
 
 void ULomEquipmentItemInstance::SpawnActorWithParams(const ULomEquipmentItemDefinition* EquipmentDefinition, AActor* owner, FTransform Transform)
 {
-	for (const FLomEquipmentActorPresetToSpawn& actorPreset : EquipmentDefinition->ActorsToSpawn)
+	for (const FLomEquipmentActorPresetToSpawn& Preset : EquipmentDefinition->ActorsToSpawn)
 	{
-		AActor* spawnedActor = GetWorld()->SpawnActor(actorPreset.ActorClass);
-		if (spawnedActor)
+		AActor* Actor = GetWorld()->SpawnActor(Preset.ActorClass);
+		if (!IsValid(Actor))
 		{
-			SpawnedActors.Add(spawnedActor);
-			if (!actorPreset.SocketToAttach.IsNone())
-			{
-				TArray<USkeletalMeshComponent*> smcOuter;
-				owner->GetComponents(USkeletalMeshComponent::StaticClass(), smcOuter);
-				for (USkeletalMeshComponent* sm : smcOuter)
-				{
-					if (sm->DoesSocketExist(actorPreset.SocketToAttach))
-					{
+			continue;
+		}
 
-
-						spawnedActor->AttachToComponent(sm, FAttachmentTransformRules::KeepRelativeTransform, actorPreset.SocketToAttach);
-						spawnedActor->SetActorRelativeTransform(Transform);
-						return;
-					}
-				}
-			}
-			
-			spawnedActor->AttachToActor(owner, FAttachmentTransformRules::KeepRelativeTransform, actorPreset.SocketToAttach);
-			spawnedActor->SetActorRelativeTransform(Transform);
-
+		SpawnedActors.Add(Actor);
+		if (!TryAttachEquipmentToSocket(Actor, owner, Preset.SocketToAttach, Transform))
+		{
+			Actor->AttachToActor(owner, FAttachmentTransformRules::KeepRelativeTransform, Preset.SocketToAttach);
+			Actor->SetActorRelativeTransform(Transform);
 		}
 	}
 }
@@ -283,24 +282,10 @@ void ULomEquipmentItemInstance::UnEquipped()
 
 void ULomEquipmentItemInstance::ChangeSocket(FName SocketName, FTransform Transform, int32 ActorIndex)
 {
-	
-	if (!SocketName.IsNone())
+	if (SpawnedActors.IsValidIndex(ActorIndex) && IsValid(SpawnedActors[ActorIndex]))
 	{
-		TArray<USkeletalMeshComponent*> smcOuter;
-		GetOwnerActor()->GetComponents(USkeletalMeshComponent::StaticClass(), smcOuter);
-		for (USkeletalMeshComponent* sm : smcOuter)
-		{
-			if (sm->DoesSocketExist(SocketName))
-			{
-
-
-				SpawnedActors[ActorIndex]->AttachToComponent(sm, FAttachmentTransformRules::KeepRelativeTransform, SocketName);
-				SpawnedActors[ActorIndex]->SetActorRelativeTransform(Transform);
-				return;
-			}
-		}
+		TryAttachEquipmentToSocket(SpawnedActors[ActorIndex], GetOwnerActor(), SocketName, Transform);
 	}
-
 }
 
 bool ULomEquipmentItemInstance::IsSupportedForNetworking() const

@@ -53,109 +53,114 @@ bool ULomInventoryManagerComponent::ReplicateSubobjects(UActorChannel* Channel, 
 
 
 
+ULomInventoryItemInstance* ULomInventoryManagerComponent::CreateItemInstance(TSubclassOf<ULomInventoryItemDefinition> ItemDefinition, int32 Count)
+{
+	// Run fragments before publishing the item. A pickup can still fail or need its original tag stacks restored.
+	ULomInventoryItemInstance* Instance = NewObject<ULomInventoryItemInstance>(GetOwner());
+	Instance->SetItemDefinition(ItemDefinition);
+	Instance->Amount = Count;
+	for (ULomInventoryItemFragment* Fragment : GetDefault<ULomInventoryItemDefinition>(ItemDefinition)->Fragments)
+	{
+		if (IsValid(Fragment))
+		{
+			Fragment->OnInstanceCreated(Instance);
+			if (!IsValid(Instance) || !IsValid(GetOwner()))
+			{
+				return nullptr;
+			}
+		}
+	}
+	return Instance;
+}
+
+ULomInventoryItemInstance* ULomInventoryManagerComponent::IncreaseStack(ULomInventoryItemInstance* Item, int32 Count)
+{
+	if (Item->Amount < 0 || Count <= 0 || Item->Amount > MAX_int32 - Count)
+	{
+		return nullptr;
+	}
+	const int32 OldValue = Item->Amount;
+	Item->Amount += Count;
+	OnInventoryItemCountChanged.Broadcast(Item, OldValue, Item->Amount);
+	return Item;
+}
+
 ULomInventoryItemInstance* ULomInventoryManagerComponent::AddItemDefinition(TSubclassOf<ULomInventoryItemDefinition> ItemDefinition, int32 Count, bool Stack)
 {
-	AActor* owner = GetOwner();
-	if (!owner || !owner->HasAuthority() || !ItemDefinition)
+	AActor* Owner = GetOwner();
+	if (bMutationInProgress || !IsValid(Owner) || !Owner->HasAuthority() || !ItemDefinition || Count <= 0)
 	{
 		return nullptr;
 	}
 
-	if (Count > 0)
+	TGuardValue<bool> Guard(bMutationInProgress, true);
+	if (Stack)
 	{
-		if (Stack)
+		for (const FInventoryItemsList& Entry : ItemsList)
 		{
-			for (int32 index = 0; index < ItemsList.Num(); index++)
+			ULomInventoryItemInstance* Existing = Entry.Instance;
+			if (IsValid(Existing) && Existing->GetItemDefinition() == ItemDefinition)
 			{
-				if (ItemsList[index].Instance->GetItemDefinition() == ItemDefinition)
-				{
-					int32 oldValue = ItemsList[index].Instance->Amount;
-					ItemsList[index].Instance->Amount += Count;				
-					OnInventoryItemCountChanged.Broadcast(ItemsList[index].Instance, oldValue, ItemsList[index].Instance->Amount);
-					return ItemsList[index].Instance;
-				}
+				return IncreaseStack(Existing, Count);
 			}
 		}
-		if (slotsLimit >= ItemsList.Num())
-		{
-			//UE_LOG(LogTemp, Warning, TEXT("addddddddd"));
-
-			FInventoryItemsList& item = ItemsList.AddDefaulted_GetRef();
-			item.Instance = NewObject<ULomInventoryItemInstance>(GetOwner());
-			item.Instance->SetItemDefinition(ItemDefinition);
-			item.Instance->Amount = Count;
-			for (ULomInventoryItemFragment* fragment : GetDefault<ULomInventoryItemDefinition>(ItemDefinition)->Fragments)
-			{
-				fragment->OnInstanceCreated(item.Instance);
-			}
-			AddReplicatedSubObject(item.Instance);
-			OnInventoryItemAdded.Broadcast(item.Instance);
-			return item.Instance;
-		}
-		else 
-		{
-			UE_LOG(LogTemp, Warning, TEXT("Inventory: No free slots"));
-		}
-		
-		
 	}
-	//UE_LOG(LogTemp, Warning, TEXT("hhhhhh"));
 
-	return nullptr;
+	if (ItemsList.Num() >= slotsLimit)
+	{
+		return nullptr;
+	}
+
+	int32 PreviousAmount = 0;
+	return AddItemInstanceInternal(CreateItemInstance(ItemDefinition, Count), false, PreviousAmount);
 }
 
 ULomInventoryItemInstance* ULomInventoryManagerComponent::AddItemInstance(ULomInventoryItemInstance* ItemInstance, bool Stack)
 {
-	AActor* owner = GetOwner();
-	if (!owner || !owner->HasAuthority())
+	if (bMutationInProgress)
 	{
-
 		return nullptr;
 	}
-	//if (ItemInstance->Amount <= 0)
-	//{
-	//	UE_LOG(LogTemp, Warning, TEXT("Inventory: You tried to add itemInstans with 0 amount"));
-
-	//	return nullptr;
-	//}
-	if (Stack)
-	{
-		for (int32 index = 0; index < ItemsList.Num(); index++)
-		{
-			if (ItemsList[index].Instance->GetItemDefinition() == ItemInstance->GetItemDefinition())
-			{
-				int32 oldValue = ItemsList[index].Instance->Amount;
-				ItemsList[index].Instance->Amount += ItemInstance->Amount;
-				OnInventoryItemCountChanged.Broadcast(ItemsList[index].Instance, oldValue, ItemsList[index].Instance->Amount);
-				return ItemsList[index].Instance;
-			}
-		}
-
-	}
-	if (slotsLimit >= ItemsList.Num()) 
-	{
-		FInventoryItemsList& item = ItemsList.AddDefaulted_GetRef();
-		item.Instance = ItemInstance;
-		AddReplicatedSubObject(item.Instance);
-		OnInventoryItemAdded.Broadcast(item.Instance);
-		return item.Instance;
-	}
-	else
-	{
-		UE_LOG(LogTemp, Warning, TEXT("Inventory: No free slots"));
-
-	}
-	return nullptr;
-	
-		
-	
-
-	
+	TGuardValue<bool> Guard(bMutationInProgress, true);
+	int32 PreviousAmount = 0;
+	return AddItemInstanceInternal(ItemInstance, Stack, PreviousAmount);
 }
 
-TArray<FInventoryItemsList>& ULomInventoryManagerComponent::GetAllItems()
+ULomInventoryItemInstance* ULomInventoryManagerComponent::AddItemInstanceInternal(ULomInventoryItemInstance* ItemInstance, bool Stack, int32& PreviousAmount)
 {
-	// TODO: insert return statement here
+	AActor* Owner = GetOwner();
+	if (!IsValid(Owner) || !Owner->HasAuthority() || !IsValid(ItemInstance) || ItemInstance->Amount <= 0 ||
+		ItemsList.ContainsByPredicate([ItemInstance](const FInventoryItemsList& Entry) { return Entry.Instance == ItemInstance; }))
+	{
+		return nullptr;
+	}
+
+	if (Stack)
+	{
+		for (const FInventoryItemsList& Entry : ItemsList)
+		{
+			ULomInventoryItemInstance* Existing = Entry.Instance;
+			if (IsValid(Existing) && Existing->GetItemDefinition() == ItemInstance->GetItemDefinition())
+			{
+				PreviousAmount = Existing->Amount;
+				return IncreaseStack(Existing, ItemInstance->Amount);
+			}
+		}
+	}
+
+	if (ItemsList.Num() < slotsLimit)
+	{
+		ItemsList.AddDefaulted_GetRef().Instance = ItemInstance;
+		AddReplicatedSubObject(ItemInstance);
+		OnInventoryItemAdded.Broadcast(ItemInstance);
+		return ItemInstance;
+	}
+
+	return nullptr;
+}
+
+const TArray<FInventoryItemsList>& ULomInventoryManagerComponent::GetAllItems()
+{
 	return ItemsList;
 }
 
@@ -189,35 +194,15 @@ bool ULomInventoryManagerComponent::Contain(TSubclassOf<ULomInventoryItemDefinit
 
 bool ULomInventoryManagerComponent::RemoveItemByDefinition(TSubclassOf<ULomInventoryItemDefinition> ItemDefinition, int32 Count)
 {
-	AActor* owner = GetOwner();
-	if (!owner || !owner->HasAuthority())
+	if (bMutationInProgress || Count <= 0)
 	{
 		return false;
 	}
-	for (int32 index = 0; index < ItemsList.Num(); index++)
+	for (const FInventoryItemsList& Entry : ItemsList)
 	{
-		if (ItemsList[index].Instance->GetItemDefinition() == ItemDefinition && ItemsList[index].Instance->Amount >= Count)
+		if (IsValid(Entry.Instance) && Entry.Instance->GetItemDefinition() == ItemDefinition && Entry.Instance->Amount >= Count)
 		{
-			int32 oldValue = ItemsList[index].Instance->Amount;
-			ItemsList[index].Instance->Amount -= Count;
-			if (ItemsList[index].Instance->Amount <= 0)
-			{
-				//ItemsList[index].Instance->ConditionalBeginDestroy();
-				OnInventoryItemCountChanged.Broadcast(ItemsList[index].Instance, oldValue, ItemsList[index].Instance->Amount);
-				OnInventoryItemRemoved.Broadcast(ItemsList[index].Instance);
-				RemoveReplicatedSubObject(ItemsList[index].Instance);
-				ItemsList.RemoveAt(index);
-
-				return true;
-			}
-			else
-			{
-				OnInventoryItemCountChanged.Broadcast(ItemsList[index].Instance, oldValue, ItemsList[index].Instance->Amount);
-				return true;
-
-			}
-
-			
+			return RemoveItemByInstance(Entry.Instance, Count);
 		}
 	}
 	return false;
@@ -225,19 +210,15 @@ bool ULomInventoryManagerComponent::RemoveItemByDefinition(TSubclassOf<ULomInven
 
 bool ULomInventoryManagerComponent::RemoveItemByDefinitionFull(TSubclassOf<ULomInventoryItemDefinition> ItemDefinition)
 {
-	AActor* owner = GetOwner();
-	if (!owner || !owner->HasAuthority())
+	if (bMutationInProgress)
 	{
 		return false;
 	}
-	for (int32 index = 0; index < ItemsList.Num(); index++)
+	for (const FInventoryItemsList& Entry : ItemsList)
 	{
-		if (ItemsList[index].Instance->GetItemDefinition() == ItemDefinition)
-		{		
-				OnInventoryItemRemoved.Broadcast(ItemsList[index].Instance);
-				RemoveReplicatedSubObject(ItemsList[index].Instance);
-				ItemsList.RemoveAt(index);
-				return true;
+		if (IsValid(Entry.Instance) && Entry.Instance->GetItemDefinition() == ItemDefinition)
+		{
+			return RemoveItemByInstanceFull(Entry.Instance);
 		}
 	}
 	return false;
@@ -245,87 +226,72 @@ bool ULomInventoryManagerComponent::RemoveItemByDefinitionFull(TSubclassOf<ULomI
 
 bool ULomInventoryManagerComponent::RemoveItemByInstance(ULomInventoryItemInstance* ItemInstance, int32 Count)
 {
-	AActor* owner = GetOwner();
-	if (!owner || !owner->HasAuthority())
+	if (bMutationInProgress || Count <= 0 || !IsValid(GetOwner()) || !GetOwner()->HasAuthority() ||
+		!IsValid(ItemInstance) || ItemInstance->Amount < Count ||
+		!ItemsList.ContainsByPredicate([ItemInstance](const FInventoryItemsList& Entry) { return Entry.Instance == ItemInstance; }))
 	{
 		return false;
 	}
-	for (int32 index = 0; index < ItemsList.Num(); index++)
-	{
-		
-		if (ItemsList[index].Instance == ItemInstance && ItemsList[index].Instance->Amount >= Count)
-		{
-			int32 oldValue = ItemsList[index].Instance->Amount;
-			ItemsList[index].Instance->Amount -= Count;
-			if (ItemsList[index].Instance->Amount <= 0)
-			{
-				//ItemsList[index].Instance->ConditionalBeginDestroy();
-				OnInventoryItemCountChanged.Broadcast(ItemsList[index].Instance, oldValue, ItemsList[index].Instance->Amount);
-				OnInventoryItemRemoved.Broadcast(ItemsList[index].Instance);
-				RemoveReplicatedSubObject(ItemsList[index].Instance);
-				ItemsList.RemoveAt(index);
 
-				return true;
-			}
-			else
-			{
-				OnInventoryItemCountChanged.Broadcast(ItemsList[index].Instance, oldValue, ItemsList[index].Instance->Amount);
-				return true;
-
-			}
-
-
-		}
-	}
-	return false;
+	TGuardValue<bool> Guard(bMutationInProgress, true);
+	const int32 OldValue = ItemInstance->Amount;
+	ItemInstance->Amount -= Count;
+	const bool bRemoveEntry = ItemInstance->Amount <= 0;
+	OnInventoryItemCountChanged.Broadcast(ItemInstance, OldValue, ItemInstance->Amount);
+	return !bRemoveEntry || RemoveItemByInstanceFullInternal(ItemInstance);
 }
 
 bool ULomInventoryManagerComponent::RemoveItemByInstanceFull(ULomInventoryItemInstance* ItemInstance)
 {
-	AActor* owner = GetOwner();
-	if (!owner || !owner->HasAuthority())
+	if (bMutationInProgress || !IsValid(ItemInstance))
 	{
 		return false;
 	}
-	for (int32 index = 0; index < ItemsList.Num(); index++)
-	{
-		if (ItemsList[index].Instance == ItemInstance)
-		{
-				OnInventoryItemRemoved.Broadcast(ItemsList[index].Instance);
-				RemoveReplicatedSubObject(ItemsList[index].Instance);
-				ItemsList.RemoveAt(index);
+	TGuardValue<bool> Guard(bMutationInProgress, true);
+	return RemoveItemByInstanceFullInternal(ItemInstance);
+}
 
-				return true;
-			
-		}
+bool ULomInventoryManagerComponent::RemoveItemByInstanceFullInternal(ULomInventoryItemInstance* ItemInstance)
+{
+	AActor* owner = GetOwner();
+	if (!IsValid(owner) || !owner->HasAuthority())
+	{
+		return false;
 	}
-	return false;
+	const auto MatchesInstance = [ItemInstance](const FInventoryItemsList& Entry)
+	{
+		return Entry.Instance == ItemInstance;
+	};
+	int32 Index = ItemsList.IndexOfByPredicate(MatchesInstance);
+	if (Index == INDEX_NONE)
+	{
+		return false;
+	}
+
+	OnInventoryItemRemoved.Broadcast(ItemInstance);
+	RemoveReplicatedSubObject(ItemInstance);
+	ItemsList.RemoveAt(Index);
+	return true;
 }
 
 void ULomInventoryManagerComponent::RemoveAllItems()
 {
-	AActor* owner = GetOwner();
-	if (!owner || !owner->HasAuthority())
+	if (bMutationInProgress || !IsValid(GetOwner()) || !GetOwner()->HasAuthority())
 	{
 		return;
 	}
-	for (int32 index = 0; index < ItemsList.Num(); index++)
-	{		
-			OnInventoryItemRemoved.Broadcast(ItemsList[index].Instance);
-			RemoveReplicatedSubObject(ItemsList[index].Instance);
-			ItemsList.RemoveAt(index);
-		
+
+	TGuardValue<bool> Guard(bMutationInProgress, true);
+	const TArray<FInventoryItemsList> Snapshot = ItemsList;
+	for (const FInventoryItemsList& Entry : Snapshot)
+	{
+		if (IsValid(Entry.Instance))
+		{
+			RemoveItemByInstanceFullInternal(Entry.Instance);
+		}
 	}
-	
+	ItemsList.RemoveAll([](const FInventoryItemsList& Entry) { return !IsValid(Entry.Instance); });
 }
-
-//ULomInventoryItemInstance* ULomInventoryManagerComponent::FindItemByInstance(ULomInventoryItemInstance* ItemInstance,bool &Success)
-//{
-//	return nullptr;
-//}
-
-
-
 
 ULomInventoryItemInstance* ULomInventoryManagerComponent::FindItemByDefinition(TSubclassOf<ULomInventoryItemDefinition> ItemDefinition,bool &Success )
 {
@@ -341,11 +307,65 @@ ULomInventoryItemInstance* ULomInventoryManagerComponent::FindItemByDefinition(T
 	return nullptr;
 }
 
+int32 ULomInventoryManagerComponent::FindUniqueEntry(ULomInventoryItemInstance* Item) const
+{
+	int32 Found = INDEX_NONE;
+	for (int32 Index = 0; Index < ItemsList.Num(); ++Index)
+	{
+		if (ItemsList[Index].Instance == Item)
+		{
+			if (Found != INDEX_NONE)
+			{
+				return INDEX_NONE;
+			}
+			Found = Index;
+		}
+	}
+	return Found;
+}
+
 ULomInventoryItemInstance* ULomInventoryManagerComponent::TransferInstance(ULomInventoryItemInstance* ItemInstance, ULomInventoryManagerComponent* TargetInventory, bool Stack)
 {
-	ULomInventoryItemInstance* TransferredItemInstance = TargetInventory->AddItemInstance(ItemInstance, Stack);
-	RemoveItemByInstanceFull(ItemInstance);
-	return TransferredItemInstance;
+	if (!IsValid(ItemInstance) || !IsValid(TargetInventory) || TargetInventory == this ||
+		bMutationInProgress || TargetInventory->bMutationInProgress ||
+		!IsValid(GetOwner()) || !GetOwner()->HasAuthority() ||
+		!IsValid(TargetInventory->GetOwner()) || !TargetInventory->GetOwner()->HasAuthority())
+	{
+		return nullptr;
+	}
+
+	// Older inventories can contain the same pointer twice. Moving one entry would leave a shared instance.
+	if (FindUniqueEntry(ItemInstance) == INDEX_NONE)
+	{
+		return nullptr;
+	}
+
+	TGuardValue<bool> SourceGuard(bMutationInProgress, true);
+	TGuardValue<bool> TargetGuard(TargetInventory->bMutationInProgress, true);
+	int32 PreviousAmount = 0;
+	ULomInventoryItemInstance* TransferredItemInstance = TargetInventory->AddItemInstanceInternal(ItemInstance, Stack, PreviousAmount);
+	if (!IsValid(TransferredItemInstance))
+	{
+		return nullptr;
+	}
+
+	if (RemoveItemByInstanceFullInternal(ItemInstance))
+	{
+		return TransferredItemInstance;
+	}
+
+	// Undo only this addition. A merge must preserve the receiver's original stack.
+	if (TransferredItemInstance == ItemInstance)
+	{
+		TargetInventory->RemoveItemByInstanceFullInternal(ItemInstance);
+	}
+	else
+	{
+		const int32 CurrentAmount = TransferredItemInstance->Amount;
+		TransferredItemInstance->Amount = PreviousAmount;
+		TargetInventory->OnInventoryItemCountChanged.Broadcast(TransferredItemInstance, CurrentAmount, PreviousAmount);
+	}
+	return nullptr;
 }
 
 int32 ULomInventoryManagerComponent::GetSlotsLimit()
@@ -355,7 +375,10 @@ int32 ULomInventoryManagerComponent::GetSlotsLimit()
 
 void ULomInventoryManagerComponent::SetSlotsLimit(int32 Count)
 {
-	slotsLimit = Count;
+	if (!bMutationInProgress && IsValid(GetOwner()) && GetOwner()->HasAuthority())
+	{
+		slotsLimit = FMath::Max(0, Count);
+	}
 }
 
 void ULomInventoryManagerComponent::GetLifetimeReplicatedProps(TArray< FLifetimeProperty >& OutLifetimeProps) const

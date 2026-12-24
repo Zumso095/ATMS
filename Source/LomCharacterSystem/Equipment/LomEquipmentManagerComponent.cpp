@@ -11,6 +11,7 @@
 #include "Inventory/LomInventoryManagerComponent.h"
 #include <Net/UnrealNetwork.h>
 #include "Engine/ActorChannel.h"
+#include "Misc/ScopeExit.h"
 
 
 
@@ -82,138 +83,172 @@ void ULomEquipmentManagerComponent::OnInventoryItemRemoved(ULomInventoryItemInst
 	UnEquipItem(InventoryItemInstance);
 }
 
+namespace
+{
+	UClass* ResolveEquipmentClass(ULomInventoryItemInstance* Item, ULomInventoryItemDefinition*& OutDefinition)
+	{
+		if (!IsValid(Item) || !Item->GetItemDefinition())
+		{
+			return nullptr;
+		}
+		OutDefinition = GetMutableDefault<ULomInventoryItemDefinition>(Item->GetItemDefinition());
+		// InitInstance calls FindFragment, which dereferences each entry up to the first match.
+		const UInventoryFragment_EquippableItem* Fragment = nullptr;
+		for (const ULomInventoryItemFragment* Entry : OutDefinition->Fragments)
+		{
+			if (!IsValid(Entry))
+			{
+				return nullptr;
+			}
+			Fragment = Cast<UInventoryFragment_EquippableItem>(Entry);
+			if (Fragment)
+			{
+				break;
+			}
+		}
+		if (!Fragment || !Fragment->EquipmentDefinition)
+		{
+			return nullptr;
+		}
+		const auto* Equipment = GetDefault<ULomEquipmentItemDefinition>(Fragment->EquipmentDefinition);
+		UClass* InstanceClass = Equipment->EquipmentItemInstanceClass.Get();
+		return IsValid(InstanceClass) && !InstanceClass->HasAnyClassFlags(CLASS_Abstract) ? InstanceClass : nullptr;
+	}
+}
+
 ULomEquipmentItemInstance* ULomEquipmentManagerComponent::EquipItem(ULomInventoryItemInstance* InventoryItem)
 {
-	if (GetOwner()->HasAuthority())
-	{ 
-		if (InventoryItem)
-		{			
-			ULomInventoryItemDefinition* inventoryItemDefinition = GetMutableDefault<ULomInventoryItemDefinition>(InventoryItem->GetItemDefinition());
-			const UInventoryFragment_EquippableItem* equippableItem = Cast<UInventoryFragment_EquippableItem>( inventoryItemDefinition->FindFragment(UInventoryFragment_EquippableItem::StaticClass()));
-		
-			if (equippableItem && equippableItem->EquipmentDefinition)
-			{
-				const ULomEquipmentItemDefinition* equipmentItemDefinition = GetDefault< ULomEquipmentItemDefinition>(equippableItem->EquipmentDefinition);
-				ULomEquipmentItemInstance* equipmnetItemInstance = NewObject<ULomEquipmentItemInstance>(GetOwner(), equipmentItemDefinition->EquipmentItemInstanceClass);
-				equipmnetItemInstance->InitInstance(inventoryItemDefinition,InventoryItem);
-				AddReplicatedSubObject(equipmnetItemInstance);
-				EquippedItems.Add(equipmnetItemInstance);
-
-				return equipmnetItemInstance;
-			}
-
-		}
+	if (!IsValid(GetOwner()) || !GetOwner()->HasAuthority() || IsUnequippingItem(InventoryItem))
+	{
+		return nullptr;
 	}
-	
-	return nullptr;
+	ULomInventoryItemDefinition* Definition = nullptr;
+	UClass* InstanceClass = ResolveEquipmentClass(InventoryItem, Definition);
+	if (!InstanceClass)
+	{
+		return nullptr;
+	}
+
+	ULomEquipmentItemInstance* Instance = NewObject<ULomEquipmentItemInstance>(GetOwner(), InstanceClass);
+	Instance->InitInstance(Definition, InventoryItem);
+	AddReplicatedSubObject(Instance);
+	EquippedItems.Add(Instance);
+	return Instance;
 }
 
 ULomEquipmentItemInstance* ULomEquipmentManagerComponent::EquipItemToSlot(FGameplayTag Slot, ULomInventoryItemInstance* InventoryItem)
 {
-	if (GetOwner()->HasAuthority())
+	if (!Slot.IsValid() || !IsValid(GetOwner()) || !GetOwner()->HasAuthority() || IsUnequippingItem(InventoryItem))
 	{
-		if (InventoryItem && Slot.IsValid())
+		return nullptr;
+	}
+
+	// An invalid replacement must not tear down a working item or send an unequip event.
+	ULomInventoryItemDefinition* Definition = nullptr;
+	UClass* InstanceClass = ResolveEquipmentClass(InventoryItem, Definition);
+	if (!InstanceClass)
+	{
+		return nullptr;
+	}
+	if (ULomEquipmentItemInstance* Previous = GetEquipmentFromSlot(Slot))
+	{
+		if (!UnEquipInstanceInternal(Previous) || GetEquipmentFromSlot(Slot) || IsUnequippingItem(InventoryItem))
 		{
-			for (int32 index = 0; index < EquippedItems.Num(); index++)
-			{
-				if (EquippedItems[index]->ItemType == Slot)
-				{
-					EquippedItems[index]->DeInitInstance();
-					RemoveReplicatedSubObject(EquippedItems[index]);
-					//EquippedItems[index]->ConditionalBeginDestroy(); don't need it because it will be destroyed by garbage collector
-					EquippedItems.RemoveAt(index);
-					break;
-				}
-			}
-
-			ULomInventoryItemDefinition* inventoryItemDefinition = GetMutableDefault<ULomInventoryItemDefinition>(InventoryItem->GetItemDefinition());
-			const UInventoryFragment_EquippableItem* equippableItem = Cast<UInventoryFragment_EquippableItem>(inventoryItemDefinition->FindFragment(UInventoryFragment_EquippableItem::StaticClass()));
-
-			if (equippableItem && equippableItem->EquipmentDefinition)
-			{
-				const ULomEquipmentItemDefinition* equipmentItemDefinition = GetDefault< ULomEquipmentItemDefinition>(equippableItem->EquipmentDefinition);
-				ULomEquipmentItemInstance* equipmnetItemInstance = NewObject<ULomEquipmentItemInstance>(GetOwner(), equipmentItemDefinition->EquipmentItemInstanceClass);
-				equipmnetItemInstance->InitInstance(inventoryItemDefinition, InventoryItem);
-				AddReplicatedSubObject(equipmnetItemInstance);
-				equipmnetItemInstance->ItemType = Slot;
-				EquippedItems.Add(equipmnetItemInstance);
-
-				return equipmnetItemInstance;
-			}
-
+			return nullptr;
+		}
+		// The callbacks can also invalidate or redefine the incoming item.
+		InstanceClass = ResolveEquipmentClass(InventoryItem, Definition);
+		if (!InstanceClass)
+		{
+			return nullptr;
 		}
 	}
 
-	return nullptr;
+	ULomEquipmentItemInstance* Instance = NewObject<ULomEquipmentItemInstance>(GetOwner(), InstanceClass);
+	Instance->InitInstance(Definition, InventoryItem);
+	AddReplicatedSubObject(Instance);
+	Instance->ItemType = Slot;
+	EquippedItems.Add(Instance);
+	return Instance;
 }
 
 ULomEquipmentItemInstance* ULomEquipmentManagerComponent::EquipItemWithParams(ULomInventoryItemInstance* InventoryItem, FTransform Transform)
 {
-	if (GetOwner()->HasAuthority())
+	if (!IsValid(GetOwner()) || !GetOwner()->HasAuthority() || IsUnequippingItem(InventoryItem))
 	{
-		if (InventoryItem)
-		{
-			 ULomInventoryItemDefinition* inventoryItemDefinition = GetMutableDefault<ULomInventoryItemDefinition>(InventoryItem->GetItemDefinition());
-			const UInventoryFragment_EquippableItem* equippableItem = Cast<UInventoryFragment_EquippableItem>(inventoryItemDefinition->FindFragment(UInventoryFragment_EquippableItem::StaticClass()));
-
-			if (equippableItem && equippableItem->EquipmentDefinition)
-			{
-				const ULomEquipmentItemDefinition* equipmentItemDefinition = GetDefault< ULomEquipmentItemDefinition>(equippableItem->EquipmentDefinition);
-				ULomEquipmentItemInstance* equipmnetItemInstance = NewObject<ULomEquipmentItemInstance>(GetOwner(), equipmentItemDefinition->EquipmentItemInstanceClass);
-				equipmnetItemInstance->InitInstanceWithParams(inventoryItemDefinition,InventoryItem,Transform);
-				AddReplicatedSubObject(equipmnetItemInstance);
-				EquippedItems.Add(equipmnetItemInstance);
-
-				return equipmnetItemInstance;
-			}
-
-		}
+		return nullptr;
+	}
+	ULomInventoryItemDefinition* Definition = nullptr;
+	UClass* InstanceClass = ResolveEquipmentClass(InventoryItem, Definition);
+	if (!InstanceClass)
+	{
+		return nullptr;
 	}
 
-	return nullptr;
+	ULomEquipmentItemInstance* Instance = NewObject<ULomEquipmentItemInstance>(GetOwner(), InstanceClass);
+	Instance->InitInstanceWithParams(Definition, InventoryItem, Transform);
+	AddReplicatedSubObject(Instance);
+	EquippedItems.Add(Instance);
+	return Instance;
+}
+
+bool ULomEquipmentManagerComponent::IsUnequippingItem(ULomInventoryItemInstance* Item) const
+{
+	if (UnequippingItems.Contains(Item))
+	{
+		return true;
+	}
+	for (const ULomEquipmentItemInstance* Instance : Deinitializing)
+	{
+		if (Instance->InventoryItemInstance == Item)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool ULomEquipmentManagerComponent::UnEquipInstanceInternal(ULomEquipmentItemInstance* Instance)
+{
+	if (!IsValid(Instance) || Deinitializing.Contains(Instance) || !EquippedItems.Contains(Instance))
+	{
+		return false;
+	}
+
+	// DeInitInstance broadcasts while the entry is still visible. Other slots may change.
+	Deinitializing.Add(Instance);
+	ON_SCOPE_EXIT { Deinitializing.Remove(Instance); };
+	Instance->DeInitInstance();
+	RemoveReplicatedSubObject(Instance);
+	EquippedItems.Remove(Instance);
+	return true;
 }
 
 void ULomEquipmentManagerComponent::UnEquipItem(ULomInventoryItemInstance* InventoryItem)
 {
-	if (GetOwner()->HasAuthority())
+	if (!IsValid(GetOwner()) || !GetOwner()->HasAuthority() || !IsValid(InventoryItem) ||
+		UnequippingItems.Contains(InventoryItem))
 	{
-		if (InventoryItem)
-		{
-			for (int32 index = 0; index < EquippedItems.Num(); index++)
-			{
-				if (EquippedItems[index]->InventoryItemInstance == InventoryItem)
-				{
-					EquippedItems[index]->DeInitInstance();
-					RemoveReplicatedSubObject(EquippedItems[index]);
-					//EquippedItems[index]->ConditionalBeginDestroy(); don't need it because it will be destroyed by garbage collector
-					EquippedItems.RemoveAt(index);
-				}
-			}
+		return;
+	}
 
+	UnequippingItems.Add(InventoryItem);
+	ON_SCOPE_EXIT { UnequippingItems.Remove(InventoryItem); };
+	const TArray<ULomEquipmentItemInstance*> Snapshot = EquippedItems;
+	for (ULomEquipmentItemInstance* Instance : Snapshot)
+	{
+		if (IsValid(Instance) && Instance->InventoryItemInstance == InventoryItem)
+		{
+			UnEquipInstanceInternal(Instance);
 		}
 	}
-	
 }
 
 void ULomEquipmentManagerComponent::UnEquipItemFromSlot(FGameplayTag Slot)
 {
-	if (GetOwner()->HasAuthority())
+	if (IsValid(GetOwner()) && GetOwner()->HasAuthority())
 	{
-		if (Slot.IsValid())
-		{
-			for (int32 index = 0; index < EquippedItems.Num(); index++)
-			{
-				if (EquippedItems[index]->ItemType == Slot)
-				{
-					EquippedItems[index]->DeInitInstance();
-					RemoveReplicatedSubObject(EquippedItems[index]);
-					//EquippedItems[index]->ConditionalBeginDestroy(); don't need it because it will be destroyed by garbage collector
-					EquippedItems.RemoveAt(index);
-					break;
-				}
-			}
-
-		}
+		UnEquipInstanceInternal(GetEquipmentFromSlot(Slot));
 	}
 }
 
@@ -229,7 +264,7 @@ ULomEquipmentItemInstance* ULomEquipmentManagerComponent::FindEquipmentItemInsta
 	{
 		for (int32 index = 0; index < EquippedItems.Num(); index++)
 		{
-			if (EquippedItems[index]->InventoryItemInstance == InventoryItemInstance)
+			if (IsValid(EquippedItems[index]) && EquippedItems[index]->InventoryItemInstance == InventoryItemInstance)
 			{
 				//EquippedItems[index]->DeInitInstance();
 				///RemoveReplicatedSubObject(EquippedItems[index]);
@@ -245,7 +280,10 @@ ULomEquipmentItemInstance* ULomEquipmentManagerComponent::FindEquipmentItemInsta
 
 void ULomEquipmentManagerComponent::ChangeSocket(ULomEquipmentItemInstance* EquipmentInstance, FName SocketName, FTransform Transform, int32 ActorIndex)
 {
-	EquipmentInstance->ChangeSocket(SocketName, Transform, ActorIndex);
+	if (IsValid(EquipmentInstance))
+	{
+		EquipmentInstance->ChangeSocket(SocketName, Transform, ActorIndex);
+	}
 }
 
 ULomEquipmentItemInstance* ULomEquipmentManagerComponent::GetEquipmentFromSlot(FGameplayTag Slot)
@@ -254,7 +292,7 @@ ULomEquipmentItemInstance* ULomEquipmentManagerComponent::GetEquipmentFromSlot(F
 	{
 		for (int32 index = 0; index < EquippedItems.Num(); index++)
 		{
-			if (EquippedItems[index]->ItemType == Slot)
+			if (IsValid(EquippedItems[index]) && EquippedItems[index]->ItemType == Slot)
 			{
 				return EquippedItems[index];
 				

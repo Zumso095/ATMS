@@ -5,6 +5,16 @@
 #include "Components/GameFrameworkComponentManager.h"
 #include <Net\UnrealNetwork.h>
 
+float ALomPlayerState::GetNetPriority(const FVector& ViewPos, const FVector& ViewDir, AActor* Viewer,
+	AActor* ViewTarget, UActorChannel* InChannel, float Time, bool bLowBandwidth)
+{
+	const float Priority = Super::GetNetPriority(ViewPos, ViewDir, Viewer, ViewTarget, InChannel, Time, bLowBandwidth);
+	// Joining clients need the roster before the initial backlog of replicated level items.
+	// Once this connection has a channel, ordinary PlayerState updates keep their usual priority.
+	constexpr float InitialPriorityMultiplier = 16.f;
+	return InChannel ? Priority : Priority * InitialPriorityMultiplier;
+}
+
 void ALomPlayerState::PreInitializeComponents()
 {
 	Super::PreInitializeComponents();
