@@ -12,6 +12,23 @@
 - Для способности от ввода используй существующий маршрут по тегу. `PressInputWithTag` находит spec и вызывает `TryActivateAbility`, `ReleaseInputWithTag` передаёт отпускание активной способности. Для активации игровым событием используй Gameplay Event и ожидаемый payload. Например, подбор предмета запускает `Jelly.Events.Item.Pickup`. Выбор машины, на которой событие поступит в ASC, входит в реализацию вызывающей стороны. [Ввод ASC](../../../Source/LomCharacterSystem/AbilitySystem/LomAbilitySystemComponent.cpp) · [Инвентарь](Inventory.md)
 - При изменении экипировки проверь сценарий `Lom.Equipment.AbilitySetIsolation`: два игрока используют один набор, у одного два предмета, повторное снятие сохраняет чужую выдачу. [Тест проекта](../../../Source/LomCharacterSystem/Tests/LomAbilitySetTests.cpp)
 
+### Телекинез Jelly на ЛКМ
+
+[GA_J_Telekinetic_New](../../../Content/Jelly/Character/Ability/Telekinetic/GA_J_Telekinetic_New.uasset) наследует `ULomGameplayAbility_Telekinesis`. В лобби и игре обе способности удержания используют общий тег ввода из соответствующего AbilitySet. Здесь показаны текущие настройки проекта.
+
+| GMD | PawnData | AbilitySet | Тег |
+|---|---|---|---|
+| `GMD_Allien_Lobby` | `PawnData_Allien_Player_Lobby` | `AbilitySet_AlleinPlayer_Lobby` | `InputTag.Fire` |
+| `GMD_Allien_Game` | `PawnData_Allien_Player_Game` | `AbilitySet_AlleinPlayer_Game` | `Jelly.Input.StartTelekinetic` |
+
+Для другого режима добавь `GA_J_Telekinetic_New` в AbilitySet персонажа один раз. Выбери тег действия из действующего InputConfig и проверь привязку этого действия в Enhanced Input. Не выдавай одновременно родительский класс и Blueprint. Для старых целей оставь в наборе `GA_J_Telekinetic`, для заряженного броска — `GA_J_ThrowItem`.
+
+`PressInputWithTag` сверяет входной тег с выдачей способности. При подходящей цели `Shared Physics` ввод получает новый захват, при остальных целях действуют обычные правила ASC. На отпускание реагирует получатель нажатия, даже если прицел сместился. Вне диагностического режима компонент устанавливается по фактической выдаче, включая позднее появление персонажа или способности. Имена GMD, персонажа и тег ввода можно менять. Нужны управляемая игроком пешка и ASC с этим аватаром. Выдачу от экипировки с `SourceObject` компонент пропускает.
+
+В Class Defaults новой способности редактируются теги GAS, эффекты и параметры прицеливания. [Правила удержания и проверки](TK01.md#подключение-в-игре-и-pie) относятся к обычным предметам мира.
+
+`GA_J_Telekinetic` и `GA_J_Telekinetic_New` используют один `GE_Telekinetic` на время подтверждённого захвата. Этот эффект выдаёт `Jelly.Ability.Telekinetic`, `Jelly.Effects.BlockManaRegen` и запускает `GameplayCue.Telekinetic`. Дублирование двух последних тегов в `ActivationOwnedTags` приводит к конфликту режимов репликации `Count to Owner` и `None`. После отпускания отдельный `GE_J_BlockManaRegen` может продолжать задержку регенерации на оставшееся время. Не снимай чужие эффекты при завершении ТК.
+
 ## Выполнение и отмена
 
 Проверяй настройки изменяемой GA. В конструкторе `ULomGameplayAbility` заданы `LocalPredicted`, `InstancedPerActor` и `ReplicateNo`. Дочерняя способность может выбрать другие значения. [Базовая способность](../../../Source/LomCharacterSystem/AbilitySystem/Ability/LomGameplayAbility.cpp)
