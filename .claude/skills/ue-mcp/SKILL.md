@@ -7,7 +7,7 @@ description: Read or change Unreal assets in ATMS (UE 5.9) via the shared local 
 
 Client: `py -3 -I -B .claude/skills/ue-mcp/ue.py <cmd>` from the ATMS root. In Git Bash prefix `MSYS_NO_PATHCONV=1` for asset paths.
 Codex and Claude Code start the local dispatcher automatically. Use the same client through save. Prefer the configured unreal MCP for edits. CLI calls use UE_MCP_CHAT_ID, CODEX_THREAD_ID, CLAUDE_CODE_SESSION_ID or parent shell PID. If the shell changes and no stable ID is available, set a unique UE_MCP_CHAT_ID for the whole task. Never share it between chats.
-Use `ue.py who` for diagnostics. The user starts the server in the ATMS editor console after every editor start: `ModelContextProtocol.StartServer 8001` (or 8000). Never bypass dispatcher locks.
+Use `ue.py who` for diagnostics. ATMS starts MCP on port 8001 via `Config/DefaultEditorPerProjectUserSettings.ini`. The dispatcher only accepts the matching ATMS editor on 8001. If auto-start fails, check for a port conflict or a user override before running `ModelContextProtocol.StartServer 8001` in the ATMS editor. Never bypass dispatcher locks.
 
 ## Token rules
 1. **Batch reads only.** Use `ue.py py file.py` for grouped reads. The programmatic tool cannot coordinate individual edits inside a script. Use BlueprintTools directly for changes. Scripts run in the editor's unsandboxed Python, so keep them read-only. Use top-level `await ue("BP.ListVariables", blueprint="/Game/Jelly/X.X")` and end with the expression to return.

@@ -207,7 +207,7 @@ def locate_editor():
     # Match the exact .uproject, even with multiple versions of UE running.
     script = r"""
     $ErrorActionPreference='Stop'
-    $ports=Get-NetTCPConnection -State Listen -LocalPort 8000,8001 -ErrorAction SilentlyContinue
+    $ports=Get-NetTCPConnection -State Listen -LocalPort 8001 -ErrorAction SilentlyContinue
     foreach($p in $ports){
         $ue=Get-CimInstance Win32_Process -Filter "ProcessId=$($p.OwningProcess)"
         if($ue.Name -eq 'UnrealEditor.exe' -and
@@ -221,7 +221,7 @@ def locate_editor():
                             capture_output=True, env=env, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
     matches = set(result.stdout.decode('ascii', 'ignore').splitlines())
     if result.returncode or len(matches) != 1:
-        raise ValueError('Expected one ATMS editor with MCP on 8000 or 8001. Check ModelContextProtocol.StartServer')
+        raise ValueError('Expected one ATMS editor with MCP on 8001. Check the project path and ModelContextProtocol.StartServer 8001.')
     port, pid = next(iter(matches)).split()
     return 'http://127.0.0.1:' + str(int(port)) + '/mcp', int(pid)
 
