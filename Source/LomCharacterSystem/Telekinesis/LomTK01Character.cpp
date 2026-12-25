@@ -46,6 +46,7 @@ void ALomTK01Character::SetupPlayerInputComponent(UInputComponent* Input)
 	Input->BindKey(EKeys::MouseScrollDown, IE_Pressed, this, &ThisClass::Pull);
 	Input->BindKey(EKeys::One, IE_Pressed, this, &ThisClass::ResetDefault);
 	Input->BindKey(EKeys::Two, IE_Pressed, this, &ThisClass::ResetPredictive);
+	Input->BindKey(EKeys::Three, IE_Pressed, this, &ThisClass::ResetRagdoll);
 }
 
 void ALomTK01Character::Tick(float DeltaSeconds)
@@ -77,6 +78,18 @@ void ALomTK01Character::Push() { Telekinesis->AdjustDistance(25.f); }
 void ALomTK01Character::Pull() { Telekinesis->AdjustDistance(-25.f); }
 void ALomTK01Character::ResetDefault() { ServerResetTrial(false); }
 void ALomTK01Character::ResetPredictive() { ServerResetTrial(true); }
+void ALomTK01Character::ResetRagdoll() { ServerResetRagdoll(); }
+
+void ALomTK01Character::ServerResetRagdoll_Implementation()
+{
+	ALomTK01GameMode* Mode = GetWorld()->GetAuthGameMode<ALomTK01GameMode>();
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Mode && IsPlayerControlled() && Now >= NextResetTime)
+	{
+		NextResetTime = Now + 1.;
+		Mode->SpawnRagdoll();
+	}
+}
 
 void ALomTK01Character::ServerResetTrial_Implementation(bool bPredictive)
 {

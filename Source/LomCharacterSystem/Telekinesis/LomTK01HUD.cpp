@@ -5,6 +5,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
+#include "Telekinesis/LomRagdollTKBody.h"
 #include "Telekinesis/LomTelekinesisBody.h"
 #include "Telekinesis/LomTelekinesisComponent.h"
 
@@ -91,7 +92,7 @@ void ALomTK01HUD::DrawHUD()
 		if (PC->ProjectWorldLocationToScreen(Body->GetVisualTransform().GetLocation() + FVector(0, 0, 45), Pos, true)
 			&& Pos.X >= 0 && Pos.X < Canvas->SizeX && Pos.Y > 0 && Pos.Y < Canvas->SizeY)
 		{
-			DrawPanel(FString::Printf(TEXT("%s   %d / %d"), Body->IsExternalPickup() ? TEXT("LOCK") : Required > 1 ? TEXT("BEAM") : TEXT("CUBE"),
+			DrawPanel(FString::Printf(TEXT("%s   %d / %d"), Body->IsA<ALomRagdollTKBody>() ? TEXT("NPC") : Body->IsExternalPickup() ? TEXT("LOCK") : Required > 1 ? TEXT("BEAM") : TEXT("CUBE"),
 				Count, Required), FString(), Color, Pos.X, Pos.Y);
 		}
 		for (int32 Index = 0; Index < Count; ++Index)
@@ -110,7 +111,7 @@ void ALomTK01HUD::DrawHUD()
 		Header += FString::Printf(TEXT("    /    %.0f ms"), PC->PlayerState->GetPingInMilliseconds());
 	}
 	DrawPanel(Header, TEXT("WASD  Move     LMB  Hold     Wheel  Reach"), Aqua,
-		16.f * Scale, 16.f * Scale, TEXT("Reset     1  Default     2  Predictive"));
+		16.f * Scale, 16.f * Scale, TEXT("Reset     1  Default     2  Predictive     3  Ragdoll"));
 
 	const float StatusY = Canvas->SizeY - 64.f * Scale;
 	if (Held)

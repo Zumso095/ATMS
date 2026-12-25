@@ -5,6 +5,7 @@
 #include "Telekinesis/LomTKMotionProbe.h"
 #include "LomTelekinesisBody.generated.h"
 
+class ULomTKBeamComponent;
 class UStaticMeshComponent;
 
 /** Physical state supplied by the game adapter. Only the server chooses profiles. */
@@ -30,8 +31,9 @@ struct LOMCHARACTERSYSTEM_API FLomMotionSmoother
 {
 	void Reset();
 
-	/** Offset from physics if the previous grip point were kept fixed, then advanced by the visual spring. */
-	static FVector BoundGripOffset(const FVector& FixedOffset, const FVector& Error, double BudgetCm,
+	/** Offset from physics if the previous grip point were kept fixed, then advanced by the visual spring.
+	 *  The pull back to physics grows smoothly with the lead, so the display never rides on a hard limit. */
+	static FVector LeadGripOffset(const FVector& FixedOffset, const FVector& Error, double LeadCm,
 		double DeltaSeconds, bool bSettling, FVector& InOutVelocity);
 
 	/** Velocity is measured at the transform origin in cm/s, angular velocity in world radians/s. */
@@ -104,30 +106,47 @@ public:
 	void ClearLocalResponse(const APawn* Pawn, uint32 Id);
 	void ReceiveGripCount(uint32 Revision, int32 Count);
 	void UpdateLocalResponse(const APawn* Pawn, uint32 Id, const FVector& Aim, float DeltaSeconds);
-	bool IsWorldPickup() const { return Trial.bWorldPickup; }
-	AActor* GetExternalPickup() const { return ExternalPickup.Get(); }
+	/** Playable targets, as opposed to arena fixtures. Overridden together with GetExternalPickup. */
+	virtual bool IsWorldPickup() const { return Trial.bWorldPickup; }
+	virtual AActor* GetExternalPickup() const { return ExternalPickup.Get(); }
+	/** Physical component for aim assistance and the hold distance. */
+	virtual const UPrimitiveComponent* GetTargetComponent() const;
+	/** Whether Alt + Look turns the target instead of the camera. */
+	virtual bool CanRotate() const { return true; }
 	virtual bool IsAvailableForGrip() const;
 	static ALomTelekinesisBody* ResolveHit(const FHitResult& Hit);
+	/** Whether this body owns the component that a trace has hit. */
+	virtual bool MatchesHit(const FHitResult& Hit) const;
+	/** Separate actor that is moved by this body, or null. Aim traces ignore it. */
+	virtual const AActor* GetHeldActor() const;
+	/** Contact in the space of the replicated anchors, for the local response of the holder. */
+	virtual FVector ToGripSpace(const FVector& World) const;
 	/** Recompute the server quorum after replacing the physical mesh or changing its mass. */
 	void RefreshCarryRequirements();
 #if WITH_DEV_AUTOMATION_TESTS
 	void SetTrialSmoothing(bool bEnabled) { bSmoothTrialTargets = bEnabled; }
 #endif
 
-	bool TryGrip(APawn* Pawn, uint32 GripId, const FVector& WorldAnchor, const FVector& Target);
+	virtual bool TryGrip(APawn* Pawn, uint32 GripId, const FVector& WorldAnchor, const FVector& Target);
 	/** Accepted world-space increments in degrees (X = roll, Y = pitch). */
-	bool UpdateGrip(APawn* Pawn, uint32 GripId, const FVector& Target, FVector2D RotationDelta = FVector2D::ZeroVector);
-	void ReleaseGrip(APawn* Pawn, uint32 GripId);
-	bool HasGrip(const APawn* Pawn, uint32 GripId) const;
+	virtual bool UpdateGrip(APawn* Pawn, uint32 GripId, const FVector& Target, FVector2D RotationDelta = FVector2D::ZeroVector);
+	virtual void ReleaseGrip(APawn* Pawn, uint32 GripId);
+	virtual bool HasGrip(const APawn* Pawn, uint32 GripId) const;
 	bool HasThrowSupport() const { return GetGripCount() >= ThrowRequirement(); }
 	/** Optional server-side impulse and completion for an ability-driven throw. */
-	bool RequestThrow(APawn* Pawn, uint32 GripId, const FVector& Direction,
+	virtual bool RequestThrow(APawn* Pawn, uint32 GripId, const FVector& Direction,
 		double AbilityImpulse = 0., FSimpleDelegate OnThrown = {});
 	int32 GetThrowCount() const { return ThrowCount; }
 	int32 GetPendingThrowCount() const { return PendingThrowCount; }
 
 	UFUNCTION(BlueprintPure, Category = "Telekinesis")
 	int32 GetGripCount() const { return LocalAnchors.Num(); }
+
+	/** Players in the order of the grip locations. An entry is null while its pawn is unknown here. */
+	const TArray<TObjectPtr<APawn>>& GetHolders() const { return Holders; }
+	/** Whether the current grips can carry the body, rather than only strain at it. */
+	bool HasLiftSupport() const { return PresentationCount() >= LiftRequirement(); }
+	const ULomTKBeamComponent* GetBeams() const { return Beams; }
 
 	UFUNCTION(BlueprintPure, Category = "Telekinesis")
 	int32 GetMinGrabbers() const { return MinGrabbers; }
@@ -141,17 +160,20 @@ public:
 	}
 
 	UFUNCTION(BlueprintPure, Category = "Telekinesis")
-	FVector GetGripLocation(int32 Index) const;
+	virtual FVector GetGripLocation(int32 Index) const;
 
+	/** Grips that carried the body in the last step. Zero while there are too few carriers. */
 	int32 GetLastForceCount() const { return LastForceCount; }
+	/** Grips that only strained at a body too heavy for them in the last step. */
+	int32 GetLastStrainCount() const { return LastStrainCount; }
 	UStaticMeshComponent* GetMesh() const { return Mesh; }
 
 	// Local presentation only. Traces, reach checks and forces always use the physical mesh.
 	void SetVisualSmoothingEnabled(bool bEnabled);
 	bool IsVisualSmoothingEnabled() const;
 	bool IsShowingVisualMesh() const;
-	FTransform GetVisualTransform() const;
-	FVector GetVisualGripLocation(int32 Index) const;
+	virtual FTransform GetVisualTransform() const;
+	virtual FVector GetVisualGripLocation(int32 Index) const;
 #if UE_BUILD_DEVELOPMENT && !WITH_EDITOR
 	FTransform GetTK06ReferenceTransform() const { return ReferencePose; }
 #endif
@@ -166,13 +188,59 @@ protected:
 	virtual void OnHeldPhysicsChanged(bool bHeld) {}
 	virtual void ReleaseExternalMesh() {}
 
+	// Overridden by bodies that do not simulate the inherited static mesh.
+	UFUNCTION()
+	virtual void ApplyTrial();
+
+	UFUNCTION()
+	virtual void OnRep_Grips();
+
+	virtual void RefreshVisualMesh();
+
+	/** Glow and beams follow the grips themselves, not whether they are enough to lift the body. */
+	void RefreshGripEffects();
+	virtual void SetGripGlow(bool bGlow) {}
+
+	/** Nobody can lift the body they are standing on. */
+	static bool IsStandingOn(const APawn* Pawn, const AActor* Actor);
+	int32 LastStrainCount = 0;
+
+	// Unlike the trial configuration, this can change while the same grips are active.
+	UPROPERTY(ReplicatedUsing = OnRep_Grips)
+	int32 MinGrabbers = 2;
+
+	// Only the anchors are needed to draw current grips on clients, including late joiners.
+	UPROPERTY(ReplicatedUsing = OnRep_Grips)
+	TArray<FVector> LocalAnchors;
+
+	// Parallel to LocalAnchors. Only used to draw the beams.
+	UPROPERTY(ReplicatedUsing = OnRep_Holders)
+	TArray<TObjectPtr<APawn>> Holders;
+
+	UFUNCTION()
+	void OnRep_Holders() { RefreshGripEffects(); }
+
+	UPROPERTY(EditDefaultsOnly, Category = "Telekinesis", meta = (ClampMin = "0.01", Units = "s"))
+	float ThrowWindowSeconds = 0.2f;
+
+	UPROPERTY(Replicated)
+	int32 PendingThrowCount = 0;
+
+	int32 ThrowCount = 0;
+	double ThrowDeadline = 0.;
+
 private:
+	/** Limited pull at every grip while there are too few carriers to lift the body. */
+	void ApplyStrain(const FTransform& Pose, float DeltaSeconds);
 	int32 LiftRequirement() const;
 	int32 ThrowRequirement() const { return bCanRoll ? 2 : MinGrabbers; }
 	float GripForceLimit(float MassKg, int32 Count) const;
 
 	UPROPERTY(VisibleAnywhere, Category = "Telekinesis")
 	TObjectPtr<UStaticMeshComponent> Mesh;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ULomTKBeamComponent> Beams;
 
 	// The pilot delegates physics to one real pickup. Its own default root stays inert.
 	UPROPERTY(ReplicatedUsing=ApplyTrial)
@@ -192,6 +260,13 @@ private:
 	bool bShowingVisualMesh = false;
 	bool bWasMeshVisible = false;
 	FLomMotionSmoother Smoother;
+	// Last displayed offset from physics. Blended out after a release instead of snapping.
+	FVector DisplayOffset = FVector::ZeroVector;
+	FQuat DisplayTurn = FQuat::Identity;
+	float ReleaseSeconds = 0.f;
+	bool CanBlendRelease() const;
+	FTransform ClearDisplay(const FTransform& Target, const FTransform& Display, const FVector& Extent,
+		const FVector& CenterOffset, FVector* InOutVelocity, bool& bOutObstructed) const;
 #if UE_BUILD_DEVELOPMENT && !WITH_EDITOR
 	// Benchmark only. No second component, collision body or network stream.
 	FLomMotionSmoother ReferenceSmoother;
@@ -205,10 +280,6 @@ private:
 	UPROPERTY(EditDefaultsOnly, ReplicatedUsing = ApplyTrial, Category = "Telekinesis")
 	FLomTelekinesisTrial Trial;
 
-	// Unlike the trial configuration, this can change while the same grips are active.
-	UPROPERTY(ReplicatedUsing = OnRep_Grips)
-	int32 MinGrabbers = 2;
-
 	float CarryMassKg = 0.f;
 	bool bHeldPhysics = false;
 	// Only set when this replica temporarily suspended gravity for a fully supported pickup.
@@ -216,10 +287,6 @@ private:
 	void SyncClientSupport(bool bHeld);
 	void SetHeldPhysics(bool bHeld, bool bForce = false);
 	float GetResponseScale() const;
-
-	// Only the anchors are needed to draw current grips on clients, including late joiners.
-	UPROPERTY(ReplicatedUsing = OnRep_Grips)
-	TArray<FVector> LocalAnchors;
 
 	UPROPERTY(ReplicatedUsing = OnRep_Grips)
 	uint32 GripRevision = 0;
@@ -251,6 +318,15 @@ private:
 
 	UPROPERTY(Replicated)
 	FVector SoloTargetOffset = FVector::ZeroVector;
+
+	// Chosen by the server for a whole hold, so prediction always uses the same spring.
+	UPROPERTY(Replicated)
+	bool bSoftSpring = false;
+
+	FQuat HoldRotation = FQuat::Identity;
+	void KeepOrientation(const FQuat& Current, float DeltaSeconds, float Scale);
+	/** The soft spring carries a single holder's item by its centre of mass, so pulling never spins it. */
+	bool PullsThroughCenter(int32 HolderCount) const { return bSoftSpring && !bCanRoll && HolderCount == 1; }
 
 	FQuat TurnGoal = FQuat::Identity;
 	double LastTurnTime = 0.;
@@ -287,15 +363,6 @@ private:
 	// An opt-in comparison on a fresh TK01 beam. Never changes replication or client simulation.
 	bool bSmoothTrialTargets = false;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Telekinesis", meta = (ClampMin = "0.01", Units = "s"))
-	float ThrowWindowSeconds = 0.2f;
-
-	UPROPERTY(Replicated)
-	int32 PendingThrowCount = 0;
-
-	int32 ThrowCount = 0;
-	double ThrowDeadline = 0.;
-
 	struct FGrip
 	{
 		TWeakObjectPtr<APawn> Pawn;
@@ -322,14 +389,6 @@ private:
 
 	TArray<FGrip> Grips;
 	int32 LastForceCount = 0;
-
-	UFUNCTION()
-	void ApplyTrial();
-
-	UFUNCTION()
-	void OnRep_Grips();
-
-	void RefreshVisualMesh();
 
 	void HideVisualMesh();
 	void SyncPickupAppearance();

@@ -12,10 +12,10 @@ class ULomInventoryItemInstance;
 UENUM(BlueprintType)
 enum class ELomItemTelekinesisMode : uint8
 {
-	/** Use shared server physics on supported world loot. Special actors keep their own handling. */
+	/** Shared server physics: several players can hold the item. Used by loot, carts and gadgets. */
 	SharedPhysics = 0 UMETA(DisplayName = "Shared Physics"),
-	/** Keep the original telekinesis ability and the pickup's Smooth Sync settings. */
-	Legacy UMETA(DisplayName = "Legacy (Smooth Sync)"),
+	/** Keep the original telekinesis ability: one holder, the server pulls with a force. */
+	Legacy UMETA(DisplayName = "Legacy (old telekinesis)"),
 	/** Block both telekinesis abilities without disabling inventory pickup or physics. */
 	Disabled UMETA(DisplayName = "Disabled")
 };

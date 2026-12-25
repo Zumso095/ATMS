@@ -102,6 +102,7 @@ class LOMCHARACTERSYSTEM_API ALomTKJellyPickupBody : public ALomTelekinesisBody
 public:
 	virtual bool CanAssistPastHit(const AActor* Actor) const override;
 	virtual bool IsAvailableForGrip() const override;
+	virtual bool TryGrip(APawn* Pawn, uint32 GripId, const FVector& WorldAnchor, const FVector& Target) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	AActor* GetCarriedItem(int32 Index) const;
 
@@ -115,11 +116,9 @@ private:
 	struct FLocalCargo
 	{
 		TWeakObjectPtr<UStaticMeshComponent> Mesh;
-		TWeakObjectPtr<UActorComponent> LegacySync;
 		ECollisionEnabled::Type Collision = ECollisionEnabled::QueryAndPhysics;
 		ECollisionResponse Pawn = ECR_Ignore;
 		bool bReplicateMovement = false;
-		bool bSyncTick = false;
 	};
 
 	UPROPERTY(Replicated)
@@ -133,15 +132,16 @@ private:
 	void Unload(AActor* Item);
 	void ClearCargo();
 
-	void UpdateGripOverlay(bool bHeld);
+	virtual void SetGripGlow(bool bGlow) override;
 	void UpdateVisualOverlay();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInterface> PreviousOverlay;
 	TWeakObjectPtr<UMaterialInterface> GripOverlay;
+	bool bGlowing = false;
 
 	// Saved independently on each peer. A world binding never owns its pickup.
-	TWeakObjectPtr<UActorComponent> SavedSync;
+	TWeakObjectPtr<AActor> SavedPickup;
 	TWeakObjectPtr<UStaticMeshComponent> SavedMesh;
 	TWeakObjectPtr<UClass> BoundDefinition;
 	EPhysicsReplicationMode PreviousMode = EPhysicsReplicationMode::Default;
@@ -149,10 +149,6 @@ private:
 	bool bRestorePawn = false;
 	bool bWasReplicatingMovement = false;
 	bool bWasReplicatingMesh = false;
-	bool bWasReplicatingSync = false;
-	bool bWasActive = false;
-	bool bWasTicking = false;
-	bool bWasRegistered = false;
 };
 
 /** Server-only discovery. Waits for a real Jelly AbilitySet grant before touching level actors. */

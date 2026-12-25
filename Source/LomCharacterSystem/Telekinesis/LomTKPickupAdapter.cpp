@@ -1,8 +1,10 @@
 #include "Telekinesis/LomTKPickupAdapter.h"
+#include "Telekinesis/LomTKBeamComponent.h"
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "Components/ActorComponent.h"
+#include "Components/SplineMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Level.h"
 #include "Engine/LocalPlayer.h"
@@ -20,6 +22,7 @@
 #include "Net/UnrealNetwork.h"
 #include "Telekinesis/LomGameplayAbility_Telekinesis.h"
 #include "Telekinesis/LomJellyTKPilot.h"
+#include "Telekinesis/LomTKCarryRules.h"
 #include "TimerManager.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/SoftObjectPtr.h"
@@ -34,13 +37,28 @@ namespace LomTKPickupAdapter
 
 	enum class EPickupKind : uint8 { Unsupported, Loot, Cart };
 
+	static EPickupKind ClassKind(const UClass* Class)
+	{
+		// DNA tanks, sabotage items and gadget pickups derive from the standard pickup.
+		static const FName Loot(TEXT("B_Pickupable_C")), Cart(TEXT("B_Pickupable_Cart_C"));
+		for (; Class; Class = Class->GetSuperClass())
+		{
+			if (Class->GetFName() == Cart && Class->GetPathName() == CartPath) return EPickupKind::Cart;
+			if (Class->GetFName() == Loot && Class->GetPathName() == PickupPath) return EPickupKind::Loot;
+		}
+		return EPickupKind::Unsupported;
+	}
+
 	static EPickupKind ActorKind(const AActor* Actor)
 	{
-		if (!IsValid(Actor)) return EPickupKind::Unsupported;
-		const FString Path = Actor->GetClass()->GetPathName();
-		if (Path == PickupPath) return EPickupKind::Loot;
-		if (Path == CartPath) return EPickupKind::Cart;
-		return EPickupKind::Unsupported;
+		return IsValid(Actor) ? ClassKind(Actor->GetClass()) : EPickupKind::Unsupported;
+	}
+
+	/** The smoothed copy shows only the root mesh. Liquid, spare tanks and labels would trail behind it. */
+	static bool HasExtraMeshes(const AActor& Pickup)
+	{
+		TInlineComponentArray<UMeshComponent*> Meshes(&Pickup);
+		return Meshes.ContainsByPredicate([&Pickup](const UMeshComponent* Mesh) { return Mesh != Pickup.GetRootComponent(); });
 	}
 
 	struct FPickupData
@@ -86,19 +104,22 @@ namespace LomTKPickupAdapter
 		return false;
 	}
 
-	static bool ReadProfiles(const UObject* Data, EPickupKind Kind, FLomTKPhysicsProfile& Rest, FLomTKPhysicsProfile& Held)
+	static bool ReadProfiles(const UObject* Data, FLomTKPhysicsProfile& Rest, FLomTKPhysicsProfile& Held)
 	{
-		const auto* Loot = FindFProperty<FBoolProperty>(Data->GetClass(), TEXT("IsLoot"));
-		// Both variants use the cart class. The quest loot flag differs between their IDs.
 		// AnagullrDamping is the serialized Blueprint field name.
-		return Loot && (Kind == EPickupKind::Cart || Loot->GetPropertyValue_InContainer(Data))
-			&& ReadNumber(Data, TEXT("Mass"), Rest.MassKg)
-			&& ReadNumber(Data, TEXT("LinearDamping"), Rest.LinearDamping)
-			&& ReadNumber(Data, TEXT("AnagullrDamping"), Rest.AngularDamping)
-			&& ReadNumber(Data, TEXT("TKMass"), Held.MassKg)
-			&& ReadNumber(Data, TEXT("TKLinearDamping"), Held.LinearDamping)
-			&& ReadNumber(Data, TEXT("TKAngularDamping"), Held.AngularDamping)
-			&& Rest.IsValid() && Held.IsValid();
+		if (!ReadNumber(Data, TEXT("Mass"), Rest.MassKg)
+			|| !ReadNumber(Data, TEXT("LinearDamping"), Rest.LinearDamping)
+			|| !ReadNumber(Data, TEXT("AnagullrDamping"), Rest.AngularDamping)
+			|| !ReadNumber(Data, TEXT("TKMass"), Held.MassKg)
+			|| !ReadNumber(Data, TEXT("TKLinearDamping"), Held.LinearDamping)
+			|| !ReadNumber(Data, TEXT("TKAngularDamping"), Held.AngularDamping)) return false;
+		// Zero means "not set", as in B_Pickupable.ApplyItemPhysics. Gadgets rely on it.
+		const auto Default = [](float& Value, float Fallback) { if (Value == 0.f) Value = Fallback; };
+		Default(Rest.LinearDamping, 2.f);
+		Default(Rest.AngularDamping, 5.f);
+		Default(Held.LinearDamping, 10.f);
+		Default(Held.AngularDamping, 18.f);
+		return Rest.IsValid() && Held.IsValid();
 	}
 
 	static EPickupKind DefinitionKind(const UObject* Data)
@@ -118,7 +139,9 @@ namespace LomTKPickupAdapter
 		}
 		if (ActorPath.IsNull()) return EPickupKind::Loot;
 		static const FSoftObjectPath CartClass(CartPath);
-		return ActorPath == CartClass ? EPickupKind::Cart : EPickupKind::Unsupported;
+		if (ActorPath == CartClass) return EPickupKind::Cart;
+		// A placed pickup has already loaded its own class.
+		return ClassKind(Cast<UClass>(ActorPath.ResolveObject()));
 	}
 
 	static UStaticMesh* LoadMesh(const UObject* Data)
@@ -142,9 +165,9 @@ namespace LomTKPickupAdapter
 		return Definition->GetDefaultObject<ULomInventoryItemDefinition>();
 	}
 
-	static const ULomInventoryItemFragment* ReadDefinition(const ULomInventoryItemDefinition* Item, FPickupData& Out, bool bWorld)
+	static const ULomInventoryItemFragment* ReadDefinition(const ULomInventoryItemDefinition* Item, FPickupData& Out)
 	{
-		// Decide before binding or touching Smooth Sync, including diagnostic spawns.
+		// Decide before binding, including diagnostic spawns.
 		if (!IsValid(Item) || Item->TelekinesisMode != ELomItemTelekinesisMode::SharedPhysics) return nullptr;
 		const ULomInventoryItemFragment* Specific = nullptr;
 		const ULomInventoryItemFragment* Pickup = nullptr;
@@ -157,13 +180,13 @@ namespace LomTKPickupAdapter
 		}
 		if (!Specific || !Pickup) return nullptr;
 		Out.Kind = DefinitionKind(Pickup);
-		if (Out.Kind == EPickupKind::Unsupported || !ReadProfiles(Specific, Out.Kind, Out.Rest, Out.Held)) return nullptr;
-		if (bWorld)
-		{
-			// Inventory items retain their original pickup/drop paths.
-			const auto* Addable = FindFProperty<FBoolProperty>(Specific->GetClass(), TEXT("IsAddable"));
-			if (!Addable || Addable->GetPropertyValue_InContainer(Specific)) return nullptr;
-		}
+		if (Out.Kind == EPickupKind::Unsupported || !ReadProfiles(Specific, Out.Rest, Out.Held)) return nullptr;
+		// Shared physics counts players by the rest mass. An item that is heavy at rest and light when
+		// held would become too heavy for one player, so it stays on the original ability. Loot and
+		// carts keep their own rule.
+		const auto* Loot = FindFProperty<FBoolProperty>(Specific->GetClass(), TEXT("IsLoot"));
+		if (Out.Kind == EPickupKind::Loot && Loot && !Loot->GetPropertyValue_InContainer(Specific)
+			&& LomTKCarryRules::RequiredGrabbers(Out.Rest.MassKg) > LomTKCarryRules::RequiredGrabbers(Out.Held.MassKg)) return nullptr;
 		Out.Definition = Item->GetClass();
 		return Pickup;
 	}
@@ -171,7 +194,7 @@ namespace LomTKPickupAdapter
 	static bool ReadWorldPickup(const AActor* Actor, const ULomInventoryItemDefinition* Item, FPickupData& Out)
 	{
 		// A cart ID assigned to a plain pickup must not change that actor's physics.
-		return ReadDefinition(Item, Out, true) && ActorKind(Actor) == Out.Kind;
+		return ReadDefinition(Item, Out) && ActorKind(Actor) == Out.Kind;
 	}
 
 	bool SupportsWorldItem(UClass* Definition)
@@ -183,7 +206,7 @@ namespace LomTKPickupAdapter
 	bool SupportsWorldItem(const ULomInventoryItemDefinition& Item)
 	{
 		FPickupData Data;
-		return ReadDefinition(&Item, Data, true) != nullptr;
+		return ReadDefinition(&Item, Data) != nullptr;
 	}
 
 	bool AllowsLegacyItem(const ULomInventoryItemDefinition& Item, bool bSharedTarget)
@@ -245,7 +268,7 @@ namespace LomTKPickupAdapter
 
 	static bool ResolveItem(FName Item, FPickupData& Out)
 	{
-		const auto* Pickup = ReadDefinition(ItemDefaults(LoadDefinition(Item)), Out, false);
+		const auto* Pickup = ReadDefinition(ItemDefaults(LoadDefinition(Item)), Out);
 		if (!Pickup)
 		{
 			UE_LOG(LogLomTKPickup, Warning, TEXT("TK07 unavailable item, invalid loot profiles or custom actor: %s"), *Item.ToString());
@@ -298,12 +321,10 @@ namespace LomTKPickupAdapter
 		}
 
 		auto* Mesh = Cast<UStaticMeshComponent>(GetPickupComponent(Pickup, TEXT("StaticMesh")));
-		UActorComponent* Sync = GetPickupComponent(Pickup, TEXT("SmoothSync"));
-		if (!Mesh || Mesh != Pickup->GetRootComponent() || Mesh->GetAttachParent()
-			|| !Sync || Sync->GetClass()->GetPathName() != TEXT("/Script/SmoothSyncPlugin.SmoothSync"))
+		if (!Mesh || Mesh != Pickup->GetRootComponent() || Mesh->GetAttachParent())
 		{
-			UE_LOG(LogLomTKPickup, Warning, TEXT("JellyTK incompatible pickup %s root=%s mesh=%s sync=%s"),
-				*Pickup->GetName(), *GetNameSafe(Pickup->GetRootComponent()), *GetNameSafe(Mesh), *GetNameSafe(Sync));
+			UE_LOG(LogLomTKPickup, Warning, TEXT("JellyTK incompatible pickup %s root=%s mesh=%s"),
+				*Pickup->GetName(), *GetNameSafe(Pickup->GetRootComponent()), *GetNameSafe(Mesh));
 			return nullptr;
 		}
 		if (!Pickup->HasActorBegunPlay() || !Mesh->IsRegistered()) return nullptr;
@@ -313,15 +334,6 @@ namespace LomTKPickupAdapter
 		if (!CanGrab) return nullptr;
 		CanGrab->SetPropertyValue_InContainer(Pickup, false);
 
-		// Keep the Blueprint reference valid. Sleep/wake graphs may try to re-enable the
-		// tick, so remove its registration locally on both peers, even on a late join.
-		if (Sync->IsActive()) Sync->Deactivate();
-		Sync->SetComponentTickEnabled(false);
-		if (Sync->PrimaryComponentTick.IsTickFunctionRegistered())
-		{
-			Sync->PrimaryComponentTick.UnRegisterTickFunction();
-		}
-		if (Sync->GetIsReplicated()) Sync->SetIsReplicated(false);
 		if (Mesh->GetIsReplicated()) Mesh->SetIsReplicated(false);
 		EPhysicsReplicationMode Mode = EPhysicsReplicationMode::PredictiveInterpolation;
 #if UE_BUILD_DEVELOPMENT && !WITH_EDITOR
@@ -354,7 +366,7 @@ namespace LomTKPickupAdapter
 		}
 		if (!Pickup->IsReplicatingMovement() || !Mesh->IsQueryCollisionEnabled() || !Mesh->IsSimulatingPhysics()
 			|| Mesh->GetCollisionResponseToChannel(ECC_Visibility) != ECR_Block
-			|| Sync->IsComponentTickEnabled() || Sync->GetIsReplicated() || Mesh->GetIsReplicated())
+			|| Mesh->GetIsReplicated())
 		{
 			UE_LOG(LogLomTKPickup, Warning, TEXT("JellyTK failed to isolate pickup physics on %s"), *Pickup->GetName());
 			return nullptr;
@@ -453,7 +465,8 @@ static ULomJellyTKPilot* LocalRotationPilot(AActor* Avatar)
 	const auto* Pawn = Cast<APawn>(Avatar);
 	if (!IsValid(Pawn) || !Pawn->IsLocallyControlled()) return nullptr;
 	auto* Pilot = Pawn->FindComponentByClass<ULomJellyTKPilot>();
-	return IsValid(Pilot) && Pilot->UsesWorldTargets() && Pilot->IsGripConfirmed() ? Pilot : nullptr;
+	return IsValid(Pilot) && Pilot->UsesWorldTargets() && Pilot->IsGripConfirmed()
+		&& Pilot->GetHeldBody()->CanRotate() ? Pilot : nullptr;
 }
 
 bool ULomTKPickupLibrary::HasRotatablePickup(AActor* Avatar, bool bLegacyHeld)
@@ -735,15 +748,6 @@ void ALomTKJellyPickupBody::UpdateCargo(const TArray<AActor*>& Items, const FVec
 			Item->SetReplicateMovement(false);
 			Item->ForceNetUpdate();
 		}
-		if (!Body)
-		{
-			if (auto* Sync = LomTKPickupAdapter::GetPickupComponent(Item, TEXT("SmoothSync")))
-			{
-				Local.LegacySync = Sync;
-				Local.bSyncTick = Sync->IsComponentTickEnabled();
-				Sync->SetComponentTickEnabled(false);
-			}
-		}
 		CargoMesh->SetSimulatePhysics(false);
 		CargoMesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 		CargoMesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
@@ -778,7 +782,6 @@ void ALomTKJellyPickupBody::Unload(AActor* Item)
 	if (!Item || !LocalCargo.RemoveAndCopyValue(Item, Local)) return;
 	if (!IsValid(Item) || Item->IsActorBeingDestroyed() || GetWorld()->bIsTearingDown) return;
 	if (auto* World = GetWorld()->GetSubsystem<ULomJellyTKWorld>()) World->Carriers.Remove(Item);
-	if (auto* Sync = Local.LegacySync.Get()) Sync->SetComponentTickEnabled(Local.bSyncTick);
 	if (HasAuthority()) Item->FlushNetDormancy();
 	if (auto* CargoMesh = Local.Mesh.Get(); CargoMesh && CargoMesh == Item->GetRootComponent())
 	{
@@ -832,25 +835,19 @@ UStaticMeshComponent* ALomTKJellyPickupBody::PrepareExternalMesh(AActor* Actor)
 	bCanRoll = Kind == LomTKPickupAdapter::EPickupKind::Cart;
 	if (!IsWorldPickup()) return LomTKPickupAdapter::PreparePickup(Actor, false);
 	auto* Physical = LomTKPickupAdapter::ReadyWorldMesh(Actor);
-	auto* Sync = LomTKPickupAdapter::GetPickupComponent(Actor, TEXT("SmoothSync"));
-	if (!Physical || !Sync || Kind == LomTKPickupAdapter::EPickupKind::Unsupported
-		|| Sync->GetClass()->GetPathName() != TEXT("/Script/SmoothSyncPlugin.SmoothSync")) return nullptr;
+	if (!Physical || Kind == LomTKPickupAdapter::EPickupKind::Unsupported) return nullptr;
 
 	// Snapshot before suppressing legacy writes. A client may receive the replicated
 	// CanGrab flag before the binding, so only authority restores that flag.
-	const bool bNewBinding = SavedSync.Get() != Sync;
+	const bool bNewBinding = SavedPickup.Get() != Actor;
 	if (bNewBinding)
 	{
 		SavedMesh = Physical;
-		SavedSync = Sync;
+		SavedPickup = Actor;
 		BoundDefinition = LomTKPickupAdapter::ItemClass(Actor);
 		PreviousMode = Actor->GetPhysicsReplicationMode();
 		bWasReplicatingMovement = Actor->IsReplicatingMovement();
 		bWasReplicatingMesh = Physical->GetIsReplicated();
-		bWasReplicatingSync = Sync->GetIsReplicated();
-		bWasActive = Sync->IsActive();
-		bWasTicking = Sync->IsComponentTickEnabled();
-		bWasRegistered = Sync->PrimaryComponentTick.IsTickFunctionRegistered();
 		if (HasAuthority()) Actor->FlushNetDormancy();
 	}
 	auto* Result = LomTKPickupAdapter::PreparePickup(Actor, true);
@@ -862,9 +859,35 @@ UStaticMeshComponent* ALomTKJellyPickupBody::PrepareExternalMesh(AActor* Actor)
 			if (auto* Release = Actor->FindFunction(TEXT("ReleaseCartContents"))) Actor->ProcessEvent(Release, nullptr);
 		}
 		if (!HasAuthority())
+		{
 			GetWorld()->GetSubsystem<ULomJellyTKWorld>()->Bindings.Add(Actor, this);
+			if (!bCanRoll && LomTKPickupAdapter::HasExtraMeshes(*Actor)) SetVisualSmoothingEnabled(false);
+		}
 	}
 	return Result;
+}
+
+bool ALomTKJellyPickupBody::TryGrip(APawn* Pawn, uint32 GripId, const FVector& WorldAnchor, const FVector& Target)
+{
+	FVector Anchor = WorldAnchor;
+	if (HasAuthority() && !bCanRoll && IsAvailableForGrip() && !WorldAnchor.ContainsNaN())
+	{
+		// Collision of small gadgets sticks out of the visible mesh. Once the mesh confirms the
+		// contact, hold the item by the nearest visible point instead of refusing the grip.
+		FVector Min, Max, Closest;
+		GetMesh()->GetLocalBounds(Min, Max);
+		const FBox Bounds(Min, Max);
+		const FTransform& Pose = GetMesh()->GetComponentTransform();
+		const FVector Local = Pose.InverseTransformPosition(WorldAnchor);
+		constexpr float ContactToleranceCm = 2.f;
+		if (!Bounds.IsInsideOrOn(Local))
+		{
+			const float Distance = GetMesh()->GetClosestPointOnCollision(WorldAnchor, Closest);
+			if (FMath::IsFinite(Distance) && Distance >= 0.f && Distance <= ContactToleranceCm)
+				Anchor = Pose.TransformPosition(Bounds.GetClosestPointTo(Local));
+		}
+	}
+	return Super::TryGrip(Pawn, GripId, Anchor, Target);
 }
 
 bool ALomTKJellyPickupBody::IsAvailableForGrip() const
@@ -893,31 +916,32 @@ void ALomTKJellyPickupBody::OnHeldPhysicsChanged(bool bHeld)
 		PreviousPawnResponse = Physical->GetCollisionResponseToChannel(ECC_Pawn);
 		bRestorePawn = true;
 		Physical->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-		UpdateGripOverlay(true);
 	}
 	else if (!bHeld && bRestorePawn)
 	{
 		bRestorePawn = false;
 		Physical->SetCollisionResponseToChannel(ECC_Pawn, PreviousPawnResponse);
-		UpdateGripOverlay(false);
 	}
 }
 
-void ALomTKJellyPickupBody::UpdateGripOverlay(bool bHeld)
+void ALomTKJellyPickupBody::SetGripGlow(bool bGlow)
 {
-	// Jelly's SetMatMC also toggles Smooth Sync and rewrites Pawn collision.
-	// Use just its material, already referenced by the loaded pickup Blueprint.
+	// Jelly's SetMatMC also rewrites Pawn collision and the physics profile. Use just its material.
 	auto* Physical = SavedMesh.Get();
 	if (!Physical || GetNetMode() == NM_DedicatedServer) return;
-	if (bHeld)
+	bGlowing = bGlow;
+	if (bGlow)
 	{
-		auto* Material = FindObject<UMaterialInterface>(nullptr,
-			TEXT("/Game/M_Materials/Stelth/M_stelth2_Inst1.M_stelth2_Inst1"));
-		if (!Material) return;
-		PreviousOverlay = Physical->GetOverlayMaterial();
-		GripOverlay = Material;
-		Physical->SetOverlayMaterial(Material);
-		// The client creates its smoothed mesh after the physics transition.
+		if (!GripOverlay.IsValid())
+		{
+			auto* Material = ULomTKBeamComponent::GetGlowMaterial();
+			if (!Material) return;
+			PreviousOverlay = Physical->GetOverlayMaterial();
+			GripOverlay = Material;
+			Physical->SetOverlayMaterial(Material);
+		}
+		// The client creates its smoothed mesh after the physics transition, possibly long after
+		// the first grip on a heavy item.
 		if (!HasAuthority())
 			GetWorldTimerManager().SetTimerForNextTick(this, &ThisClass::UpdateVisualOverlay);
 	}
@@ -937,8 +961,9 @@ void ALomTKJellyPickupBody::UpdateVisualOverlay()
 	TInlineComponentArray<UStaticMeshComponent*> Meshes(this);
 	for (auto* Component : Meshes)
 	{
-		if (!IsValid(Component) || Component == GetRootComponent()) continue;
-		if (bRestorePawn) Component->SetOverlayMaterial(GripOverlay.Get());
+		// The beams are spline meshes on this actor and keep their own look.
+		if (!IsValid(Component) || Component == GetRootComponent() || Component->IsA<USplineMeshComponent>()) continue;
+		if (bGlowing) Component->SetOverlayMaterial(GripOverlay.Get());
 		else if (Component->GetOverlayMaterial() == GripOverlay.Get()) Component->SetOverlayMaterial(nullptr);
 	}
 }
@@ -946,7 +971,7 @@ void ALomTKJellyPickupBody::UpdateVisualOverlay()
 void ALomTKJellyPickupBody::ReleaseExternalMesh()
 {
 	// A newly resolved ExternalPickup may already point at the next replica.
-	auto* Actor = SavedSync.IsValid() ? SavedSync->GetOwner() : nullptr;
+	auto* Actor = SavedPickup.Get();
 	ClearCargo();
 	if (Actor && GetWorld() && !GetWorld()->bIsTearingDown)
 	{
@@ -958,12 +983,13 @@ void ALomTKJellyPickupBody::ReleaseExternalMesh()
 	}
 	if (!IsValid(Actor) || Actor->IsActorBeingDestroyed() || !GetWorld() || GetWorld()->bIsTearingDown)
 	{
-		SavedSync.Reset();
+		SavedPickup.Reset();
 		SavedMesh.Reset();
 		bRestorePawn = false;
 		return;
 	}
 	OnHeldPhysicsChanged(false);
+	SetGripGlow(false);
 	if (HasAuthority())
 	{
 		Actor->FlushNetDormancy();
@@ -975,17 +1001,9 @@ void ALomTKJellyPickupBody::ReleaseExternalMesh()
 		Actor->SetReplicateMovement(bWasReplicatingMovement);
 	}
 	if (auto* Physical = SavedMesh.Get()) Physical->SetIsReplicated(bWasReplicatingMesh);
-	if (auto* Sync = SavedSync.Get())
-	{
-		Actor->SetPhysicsReplicationMode(PreviousMode);
-		Sync->SetIsReplicated(bWasReplicatingSync);
-		if (bWasRegistered && Sync->IsRegistered() && !Sync->PrimaryComponentTick.IsTickFunctionRegistered())
-			Sync->PrimaryComponentTick.RegisterTickFunction(Actor->GetLevel());
-		if (bWasActive) Sync->Activate();
-		Sync->SetComponentTickEnabled(bWasTicking);
-	}
+	Actor->SetPhysicsReplicationMode(PreviousMode);
 	if (HasAuthority()) Actor->ForceNetUpdate();
-	SavedSync.Reset();
+	SavedPickup.Reset();
 	SavedMesh.Reset();
 	bRestorePawn = false;
 }
@@ -1109,7 +1127,7 @@ void ULomJellyTKWorld::Refresh()
 	Inputs = MoveTemp(CurrentInputs);
 	if (Inputs.IsEmpty())
 	{
-		// Restore Smooth Sync after the last grant. Keep polling for late grants.
+		// Return the items to the original ability after the last grant. Keep polling for late grants.
 		if (SpawnHandle.IsValid()) StopTracking();
 		return;
 	}

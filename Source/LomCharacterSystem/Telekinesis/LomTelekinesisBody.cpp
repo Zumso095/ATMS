@@ -1,5 +1,6 @@
 #include "Telekinesis/LomTelekinesisBody.h"
 #include "Telekinesis/LomTelekinesisComponent.h"
+#include "Telekinesis/LomTKBeamComponent.h"
 #include "Telekinesis/LomTKCarryRules.h"
 #include "Telekinesis/LomTKCollision.h"
 
@@ -45,6 +46,11 @@ namespace LomTKBody
 	constexpr double MaxReachCm = 700.0;
 	constexpr double MaxVisualOffsetCm = 11.;
 	constexpr double VisualResetCm = 50.;
+	// Lead over the delayed replica at which the pull back becomes noticeable.
+	constexpr double VisualLeadCm = 10.;
+	constexpr float ReleaseBlendSeconds = 0.25f;
+	static TAutoConsoleVariable<int32> SoftSpring(TEXT("Lom.TK.SoftSpring"), 0,
+		TEXT("1: soft carrying spring that keeps the item's orientation. Read by the server when an item is first grabbed."));
 
 	// Chaos integrates the torque and handles contacts. Limit the target speed
 	// and acceleration separately, including when a packet covers several frames.
@@ -218,9 +224,29 @@ ALomTelekinesisBody* ALomTelekinesisBody::ResolveHit(const FHitResult& Hit)
 	// Do not trust the client or a Blueprint tag to nominate a different physics body.
 	for (TActorIterator<ALomTelekinesisBody> It(Actor->GetWorld()); It; ++It)
 	{
-		if (It->ExternalPickup == Actor && It->Mesh == Hit.GetComponent()) return *It;
+		if (It->MatchesHit(Hit)) return *It;
 	}
 	return nullptr;
+}
+
+bool ALomTelekinesisBody::MatchesHit(const FHitResult& Hit) const
+{
+	return ExternalPickup == Hit.GetActor() && Mesh == Hit.GetComponent();
+}
+
+const AActor* ALomTelekinesisBody::GetHeldActor() const
+{
+	return IsExternalPickup() && IsValid(Mesh) ? Mesh->GetOwner() : nullptr;
+}
+
+const UPrimitiveComponent* ALomTelekinesisBody::GetTargetComponent() const
+{
+	return Mesh;
+}
+
+FVector ALomTelekinesisBody::ToGripSpace(const FVector& World) const
+{
+	return Mesh->GetComponentTransform().InverseTransformPosition(World);
 }
 
 void ALomTelekinesisBody::ConfigureTrial(bool bHeavy, bool bPredictive)
@@ -276,6 +302,7 @@ void ALomTelekinesisBody::ApplyTrial()
 			RefreshCarryRequirements();
 			// A late joiner can already have the grip list before the pickup finishes streaming.
 			RefreshVisualMesh();
+			RefreshGripEffects();
 			UE_LOG(LogLomTKBody, Log, TEXT("TK07 pickup bound %s mesh=%s mass=%.2f min=%d net=%d"),
 				*GetNameSafe(ExternalPickup), *GetNameSafe(Mesh->GetStaticMesh()), Mesh->GetMass(), MinGrabbers, int32(GetNetMode()));
 			return;
@@ -344,6 +371,9 @@ void ALomTelekinesisBody::HideVisualMesh()
 	if (IsValid(VisualMesh)) VisualMesh->SetVisibility(false, false);
 	if (IsValid(Mesh)) Mesh->SetVisibility(bWasMeshVisible, false);
 	bShowingVisualMesh = false;
+	DisplayOffset = FVector::ZeroVector;
+	DisplayTurn = FQuat::Identity;
+	ReleaseSeconds = 0.f;
 }
 
 void ALomTelekinesisBody::SyncPickupAppearance()
@@ -506,7 +536,8 @@ void ALomTelekinesisBody::UpdateLocalResponse(const APawn* Pawn, uint32 Id, cons
 	// Predict only the supported spring. UE still reconciles the simulated proxy to
 	// replicated movement. No client transform, velocity or throw is sent upstream.
 	const auto Pull = LomTKCarryRules::MakePullResponse(Trial.Held.MassKg, 1, Mesh->GetLinearDamping(),
-		DeltaSeconds, StiffnessPerKg, DampingPerKg, LomTKCarryRules::EPullModel::TK10);
+		DeltaSeconds, StiffnessPerKg, DampingPerKg,
+		bSoftSpring ? LomTKCarryRules::EPullModel::Soft : LomTKCarryRules::EPullModel::TK10);
 	const FVector Goal = FMath::VInterpConstantTo(Response.Goal, Aim, DeltaSeconds, TargetSpeedCmPerSec * Pull.SpeedScale);
 	// A long pull needs time to reach the crosshair. Estimate that time from the
 	// last input, never from a contact point changing under network correction.
@@ -523,7 +554,7 @@ void ALomTelekinesisBody::UpdateLocalResponse(const APawn* Pawn, uint32 Id, cons
 	}
 	const double Inertia = Mesh->GetInertiaTensor(NAME_None).GetMin();
 	const float Mass = Mesh->GetMass();
-	const double Leverage = Inertia > UE_SMALL_NUMBER
+	const double Leverage = Inertia > UE_SMALL_NUMBER && !PullsThroughCenter(LocalAnchors.Num())
 		? FVector::DistSquared(Anchor, Mesh->GetCenterOfMass()) * Mass / Inertia : -1.;
 	const auto Forces = Pull.ResolveForces(Response.Goal - Anchor, Mesh->GetPhysicsLinearVelocityAtPoint(Anchor),
 		Mesh->GetPhysicsLinearVelocity(), FVector::ZeroVector, Mass, Leverage,
@@ -554,6 +585,21 @@ void ALomTelekinesisBody::RefreshGripPresentation()
 	SetHeldPhysics(PresentationCount() >= MinGrabbers);
 	SyncClientSupport(bHeldPhysics);
 	RefreshVisualMesh();
+	RefreshGripEffects();
+}
+
+void ALomTelekinesisBody::RefreshGripEffects()
+{
+	if (GetNetMode() == NM_DedicatedServer || !HasActorBegunPlay()) return;
+	SetGripGlow(PresentationCount() > 0);
+	if (Holders.IsEmpty() && !Beams) return;
+	if (!Beams)
+	{
+		Beams = NewObject<ULomTKBeamComponent>(this, NAME_None, RF_Transient);
+		Beams->RegisterComponent();
+	}
+	// The component stops itself once the last beam is gone.
+	Beams->SetComponentTickEnabled(true);
 }
 
 void ALomTelekinesisBody::RefreshVisualMesh()
@@ -568,6 +614,7 @@ void ALomTelekinesisBody::RefreshVisualMesh()
 		|| !Mesh->IsRegistered() || !Mesh->GetStaticMesh()
 		|| (Trial.bExternalPickup && (!IsValid(ExternalPickup) || ExternalPickup->IsHidden())))
 	{
+		if (CanBlendRelease()) return;
 		HideVisualMesh();
 		SetActorTickEnabled(false);
 		return;
@@ -614,6 +661,15 @@ void ALomTelekinesisBody::RefreshVisualMesh()
 		bShowingVisualMesh = true;
 	}
 	SetActorTickEnabled(true);
+}
+
+bool ALomTelekinesisBody::CanBlendRelease() const
+{
+	return bVisualSmoothingEnabled && bShowingVisualMesh && Trial.bExternalPickup && IsActorTickEnabled()
+		&& ReleaseSeconds < LomTKBody::ReleaseBlendSeconds && DisplayOffset.SizeSquared() > 0.25
+		&& IsValid(Mesh) && Mesh->IsRegistered() && Mesh->GetStaticMesh()
+		&& IsValid(VisualMesh) && VisualMesh->IsRegistered()
+		&& IsValid(ExternalPickup) && !ExternalPickup->IsHidden();
 }
 
 void FLomMotionSmoother::Reset()
@@ -680,10 +736,10 @@ FTransform FLomMotionSmoother::Step(const FTransform& Previous, const FTransform
 	return FTransform(Rotation, Location, Target.GetScale3D());
 }
 
-FVector FLomMotionSmoother::BoundGripOffset(const FVector& FixedOffset, const FVector& Error, double BudgetCm,
+FVector FLomMotionSmoother::LeadGripOffset(const FVector& FixedOffset, const FVector& Error, double LeadCm,
 	double DeltaSeconds, bool bSettling, FVector& InOutVelocity)
 {
-	if (DeltaSeconds <= 0. || BudgetCm <= 0.)
+	if (DeltaSeconds <= 0. || LeadCm <= 0.)
 	{
 		InOutVelocity = FVector::ZeroVector;
 		return FVector::ZeroVector;
@@ -696,16 +752,11 @@ FVector FLomMotionSmoother::BoundGripOffset(const FVector& FixedOffset, const FV
 		InOutVelocity = InOutVelocity.GetClampedToMaxSize(FMath::Max(0., Remaining) / DeltaSeconds);
 	}
 	const FVector Step = (InOutVelocity * DeltaSeconds).GetClampedToMaxSize(Error.Size());
-	const FVector Offset = (FixedOffset + Step).GetClampedToMaxSize(BudgetCm);
-	if (!bSettling)
-	{
-		// Reserve the outer half of the clearance for reconciliation. Change the
-		// next velocity gradually before hard clamping starts copying network jitter.
-		const FVector Excess = Offset - Offset.GetClampedToMaxSize(0.5 * BudgetCm);
-		const double Alpha = 1. - FMath::Exp(-1000. * DeltaSeconds / LomTKBody::PickupVisualTauMs);
-		InOutVelocity -= Excess * (Alpha * Alpha / DeltaSeconds);
-	}
-	return Offset;
+	const FVector Offset = FixedOffset + Step;
+	// A hard limit makes the display copy every network correction once it is reached.
+	// A gradual pull passes on the replica's path but only a fraction of its jitter.
+	const double Rate = 2. + 3. * Offset.SizeSquared() / FMath::Square(LeadCm);
+	return (Offset * FMath::Exp(-Rate * DeltaSeconds)).GetClampedToMaxSize(2.5 * LeadCm);
 }
 
 void ALomTelekinesisBody::UpdateVisualTransform(float DeltaSeconds)
@@ -751,6 +802,25 @@ void ALomTelekinesisBody::UpdateVisualTransform(float DeltaSeconds)
 	const FVector Velocity = Trial.bExternalPickup ? Mesh->GetPhysicsLinearVelocityAtPoint(Target.GetLocation())
 		: Mesh->GetPhysicsLinearVelocity();
 	const FVector Omega = Mesh->GetPhysicsAngularVelocityInRadians();
+	if (PresentationCount() < MinGrabbers)
+	{
+		// The holder's copy can be ahead of the replica. Close the gap in flight, relative to the moving mesh.
+		ReleaseSeconds += DeltaSeconds;
+		const double Keep = FMath::Exp(-DeltaSeconds / 0.05);
+		DisplayOffset *= Keep;
+		DisplayTurn = FQuat::Slerp(FQuat::Identity, DisplayTurn, Keep);
+		if (!CanBlendRelease())
+		{
+			HideVisualMesh();
+			SetActorTickEnabled(false);
+			return;
+		}
+		bool bObstructed = false;
+		VisualMesh->SetWorldTransform(ClearDisplay(Target, FTransform((DisplayTurn * Target.GetRotation()).GetNormalized(),
+			Target.GetLocation() + DisplayOffset, Target.GetScale3D()), Extent, CenterOffset, nullptr, bObstructed));
+		return;
+	}
+	ReleaseSeconds = 0.f;
 	const auto Advance = [&](FLomMotionSmoother& Filter, const FTransform& From, bool bReference) -> FTransform
 	{
 		auto& Response = LocalResponse;
@@ -767,41 +837,37 @@ void ALomTelekinesisBody::UpdateVisualTransform(float DeltaSeconds)
 			Filter.Reset();
 			return Target;
 		}
-		FTransform Display = Filter.Step(From, Target, Velocity, Omega, Radius, MaxOffset,
+		// While predicting, the filter only smooths rotation: the lead must not use up its tolerance.
+		// Afterwards let a remaining lead shrink instead of cutting it to the ordinary tolerance.
+		const FTransform Start = bPredict ? FTransform(From.GetRotation(), Target.GetLocation(), From.GetScale3D()) : From;
+		const double Tolerance = bPredict || bReference ? MaxOffset
+			: FMath::Max(MaxOffset, DisplayOffset.Size() * FMath::Exp(-DeltaSeconds / 0.08));
+		FTransform Display = Filter.Step(Start, Target, Velocity, Omega, Radius, Tolerance,
 			bReference ? 45. : TauMs, bReference ? 1. : Weight, DeltaSeconds, Trial.bExternalPickup, bReference);
 		if (bPredict)
 		{
-			// Predict the selected point, not the pivot. Rotation and translation still
-			// share the original error budget and the same final clearance test.
+			// Predict the selected point, not the pivot. The same clearance test follows.
 			const auto Pull = LomTKCarryRules::MakePullResponse(Trial.Held.MassKg, 1, Mesh->GetLinearDamping(),
-				DeltaSeconds, StiffnessPerKg, DampingPerKg, LomTKCarryRules::EPullModel::TK10);
+				DeltaSeconds, StiffnessPerKg, DampingPerKg,
+				bSoftSpring ? LomTKCarryRules::EPullModel::Soft : LomTKCarryRules::EPullModel::TK10);
 			const FVector Prev = From.TransformPosition(Response.Anchor);
 			const FVector Error = Response.Goal - Prev;
 			Response.DisplayVelocity += Pull.Acceleration(Error, Response.DisplayVelocity) * DeltaSeconds;
 			const FVector FixedOffset = Display.GetLocation() - Target.GetLocation()
 				+ (Prev - Display.TransformPosition(Response.Anchor));
-			const double RotationCost = Radius * Target.GetRotation().AngularDistance(Display.GetRotation());
-			const FVector Offset = FLomMotionSmoother::BoundGripOffset(FixedOffset, Error,
-				MaxOffset - RotationCost, DeltaSeconds, Response.QuietSeconds > 0.f, Response.DisplayVelocity);
+			const FVector Offset = FLomMotionSmoother::LeadGripOffset(FixedOffset, Error,
+				LomTKBody::VisualLeadCm, DeltaSeconds, Response.QuietSeconds > 0.f, Response.DisplayVelocity);
 			Display.SetLocation(Target.GetLocation() + Response.Weight * Offset);
 		}
 		if (Display.Equals(Target, 1.e-6)) return Target;
 
-		// A rotating box can cut through a jamb even if its centre stays clear.
-		const FQuat Rotation = Display.GetRotation();
-		const FCollisionQueryParams Query(SCENE_QUERY_STAT(TK01VisualClearance), false, Mesh->GetOwner());
-		const FCollisionShape Box = FCollisionShape::MakeBox((Extent - FVector(0.5)).ComponentMax(FVector(0.1)));
-		const FVector Center = Display.GetLocation() + Rotation.RotateVector(CenterOffset);
-		if (GetWorld()->OverlapBlockingTestByChannel(Center, Rotation, Mesh->GetCollisionObjectType(),
-			Box, Query, FCollisionResponseParams(Mesh->GetCollisionResponseToChannels())))
-		{
+		bool bObstructed = false;
+		Display = ClearDisplay(Target, Display, Extent, CenterOffset,
+			bPredict ? &Response.DisplayVelocity : nullptr, bObstructed);
 #if UE_BUILD_DEVELOPMENT && !WITH_EDITOR
-			if (bCompareMotion && !bReference) ++ObstructedFrames;
+		if (bObstructed && bCompareMotion && !bReference) ++ObstructedFrames;
 #endif
-			Filter.Reset();
-			if (!bReference) Response.DisplayVelocity = FVector::ZeroVector;
-			return Target;
-		}
+		if (bObstructed && !bPredict) Filter.Reset();
 		return Display;
 	};
 #if UE_BUILD_DEVELOPMENT && !WITH_EDITOR
@@ -812,10 +878,50 @@ void ALomTelekinesisBody::UpdateVisualTransform(float DeltaSeconds)
 		ReferenceLimitedFrames += ReferenceSmoother.WasLimited();
 	}
 #endif
-	VisualMesh->SetWorldTransform(Advance(Smoother, Previous, false));
+	const FTransform Shown = Advance(Smoother, Previous, false);
+	DisplayOffset = Shown.GetLocation() - Target.GetLocation();
+	DisplayTurn = Shown.GetRotation() * Target.GetRotation().Inverse();
+	VisualMesh->SetWorldTransform(Shown);
 #if UE_BUILD_DEVELOPMENT && !WITH_EDITOR
 	if (bCompareMotion) LimitedFrames += Smoother.WasLimited();
 #endif
+}
+
+FTransform ALomTelekinesisBody::ClearDisplay(const FTransform& Target, const FTransform& Display, const FVector& Extent,
+	const FVector& CenterOffset, FVector* InOutVelocity, bool& bOutObstructed) const
+{
+	// A rotating box can cut through a jamb even if its centre stays clear.
+	const FQuat Rotation = Display.GetRotation();
+	const FCollisionQueryParams Query(SCENE_QUERY_STAT(TK01VisualClearance), false, Mesh->GetOwner());
+	const FCollisionShape Box = FCollisionShape::MakeBox((Extent - FVector(0.5)).ComponentMax(FVector(0.1)));
+	const FCollisionResponseParams Responses(Mesh->GetCollisionResponseToChannels());
+	const ECollisionChannel Channel = Mesh->GetCollisionObjectType();
+	const FVector Arm = Rotation.RotateVector(CenterOffset);
+	bOutObstructed = GetWorld()->OverlapBlockingTestByChannel(Display.GetLocation() + Arm, Rotation, Channel, Box, Query, Responses);
+	if (!bOutObstructed) return Display;
+
+	// Stop at the surface instead of jumping back to the replica, then follow the surface.
+	FVector From = Target.GetLocation() + Arm;
+	FVector Rest = Display.GetLocation() - Target.GetLocation();
+	for (int32 Pass = 0; Pass < 2; ++Pass)
+	{
+		FHitResult Hit;
+		if (!GetWorld()->SweepSingleByChannel(Hit, From, From + Rest, Rotation, Channel, Box, Query, Responses))
+		{
+			From += Rest;
+			break;
+		}
+		if (Hit.bStartPenetrating)
+		{
+			if (InOutVelocity) *InOutVelocity = FVector::ZeroVector;
+			return Target;
+		}
+		From = Hit.Location + Hit.Normal * 0.05;
+		Rest = FVector::VectorPlaneProject(Rest * (1.f - Hit.Time), Hit.Normal);
+		if (InOutVelocity && FVector::DotProduct(*InOutVelocity, Hit.Normal) < 0.)
+			*InOutVelocity = FVector::VectorPlaneProject(*InOutVelocity, Hit.Normal);
+	}
+	return FTransform(Rotation, From - Arm, Display.GetScale3D());
 }
 
 void ALomTelekinesisBody::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -825,9 +931,11 @@ void ALomTelekinesisBody::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 	DOREPLIFETIME(ALomTelekinesisBody, ExternalPickup);
 	DOREPLIFETIME(ALomTelekinesisBody, MinGrabbers);
 	DOREPLIFETIME(ALomTelekinesisBody, LocalAnchors);
+	DOREPLIFETIME(ALomTelekinesisBody, Holders);
 	DOREPLIFETIME(ALomTelekinesisBody, GripRevision);
 	DOREPLIFETIME(ALomTelekinesisBody, PendingThrowCount);
 	DOREPLIFETIME(ALomTelekinesisBody, bTurning);
+	DOREPLIFETIME(ALomTelekinesisBody, bSoftSpring);
 	DOREPLIFETIME(ALomTelekinesisBody, SoloTargetOffset);
 }
 
@@ -911,6 +1019,11 @@ bool ALomTelekinesisBody::TryGrip(APawn* Pawn, uint32 GripId, const FVector& Wor
 
 	RefreshCarryRequirements();
 	if (MinGrabbers == MAX_int32) return false;
+	if (Grips.IsEmpty())
+	{
+		bSoftSpring = UsesTK11() && LomTKBody::SoftSpring.GetValueOnGameThread() != 0;
+		HoldRotation = Mesh->GetComponentQuat();
+	}
 	Grips.Add(FGrip{Pawn, GripId, Local, Target, WorldAnchor, GetWorld()->GetTimeSeconds()});
 	PublishGrips();
 	return true;
@@ -1006,6 +1119,25 @@ void ALomTelekinesisBody::UpdateTurn(const FTransform& Pose, double Now, float D
 		TurnGoal = FQuat::MakeFromRotationVector(Rotation) * Current;
 	}
 	Mesh->AddTorqueInRadians(LomTKBody::TurnAcceleration(Rotation, Spin, Scale, DeltaSeconds), NAME_None, true);
+}
+
+void ALomTelekinesisBody::KeepOrientation(const FQuat& Current, float DeltaSeconds, float Scale)
+{
+	// Two players set the orientation with their own grip points, a manual turn with its own
+	// goal, and a cart rights itself. Resume from whatever pose they leave.
+	if (bTurning || !PullsThroughCenter(Grips.Num()))
+	{
+		HoldRotation = Current;
+		return;
+	}
+	FQuat Error = HoldRotation * Current.Inverse();
+	if (Error.W < 0.) Error = Error * -1.;
+	// Forget most of a turn forced by an obstacle, so the item does not whip back when it clears.
+	constexpr double MaxLead = UE_DOUBLE_PI / 6.;
+	const FVector Rotation = Error.ToRotationVector().GetClampedToMaxSize(MaxLead);
+	HoldRotation = (FQuat::MakeFromRotationVector(Rotation) * Current).GetNormalized();
+	Mesh->AddTorqueInRadians(LomTKBody::TurnAcceleration(Rotation, Mesh->GetPhysicsAngularVelocityInRadians(),
+		0.5f * Scale, DeltaSeconds), NAME_None, true);
 }
 
 void ALomTelekinesisBody::ReleaseGrip(APawn* Pawn, uint32 GripId)
@@ -1137,10 +1269,12 @@ void ALomTelekinesisBody::PublishGrips()
 		if (++GripRevision == 0) ++GripRevision;
 	}
 	LocalAnchors.Reset(Grips.Num());
+	Holders.Reset(Grips.Num());
 	PendingThrowCount = 0;
 	for (FGrip& Grip : Grips)
 	{
 		LocalAnchors.Add(Grip.LocalAnchor);
+		Holders.Add(Grip.Pawn.Get());
 		if (Grips.Num() < ThrowRequirement()) Grip.ClearVote();
 		if (Grips.Num() < LiftRequirement())
 		{
@@ -1155,6 +1289,7 @@ void ALomTelekinesisBody::PublishGrips()
 	}
 	SetHeldPhysics(Grips.Num() >= MinGrabbers);
 	SetActorTickEnabled(!Grips.IsEmpty());
+	RefreshGripEffects();
 	ForceNetUpdate();
 	UE_LOG(LogLomTKBody, Log, TEXT("%s %s grips=%d min=%d"), *GetName(),
 		IsPredictive() ? TEXT("PredictiveInterpolation") : TEXT("Default"), Grips.Num(), MinGrabbers);
@@ -1203,6 +1338,32 @@ void ALomTelekinesisBody::TraceMotion(const FVector& Anchor, const FVector& Aim,
 }
 #endif
 
+bool ALomTelekinesisBody::IsStandingOn(const APawn* Pawn, const AActor* Actor)
+{
+	return IsValid(Actor) && APawn::GetMovementBaseActor(Pawn) == Actor;
+}
+
+void ALomTelekinesisBody::ApplyStrain(const FTransform& Pose, float DeltaSeconds)
+{
+	const double Limit = LomTKCarryRules::StrainForceLimit(GetWorld()->GetGravityZ());
+	if (Limit <= 0. || DeltaSeconds <= 0.f) return;
+	const double Mass = Mesh->GetMass();
+	const double Inertia = Mesh->GetInertiaTensor(NAME_None).GetMin();
+	const FVector Center = Mesh->GetCenterOfMass();
+	for (const FGrip& Grip : Grips)
+	{
+		// The whole pull acts at the grip. That lifts an edge, tips the body over and drags it
+		// along the floor, while its centre still carries the full weight.
+		const FVector Anchor = Pose.TransformPosition(Grip.LocalAnchor);
+		const double Leverage = Inertia > UE_SMALL_NUMBER ? FVector::DistSquared(Anchor, Center) * Mass / Inertia : 0.;
+		FVector Force = LomTKCarryRules::StrainForce(Grip.Target - Anchor, Mesh->GetPhysicsLinearVelocityAtPoint(Anchor),
+			Mass / ((1. + Leverage) * Grips.Num()), DeltaSeconds, Limit);
+		if (IsStandingOn(Grip.Pawn.Get(), Mesh->GetOwner())) Force.Z = FMath::Min(Force.Z, 0.);
+		Mesh->AddForceAtLocation(Force, Anchor);
+		++LastStrainCount;
+	}
+}
+
 void ALomTelekinesisBody::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -1226,6 +1387,7 @@ void ALomTelekinesisBody::Tick(float DeltaSeconds)
 		return;
 	}
 	LastForceCount = 0;
+	LastStrainCount = 0;
 	if (!HasAuthority())
 	{
 		return;
@@ -1267,6 +1429,10 @@ void ALomTelekinesisBody::Tick(float DeltaSeconds)
 		{
 			Grip.SmoothedTarget = Transform.TransformPosition(Grip.LocalAnchor);
 		}
+		// Straining turns the body. A later lift must start from this pose.
+		HoldRotation = Transform.GetRotation();
+		// A cart in the air stays unassisted until its wheels touch the floor.
+		if (!bCanRoll) ApplyStrain(Transform, DeltaSeconds);
 		return;
 	}
 
@@ -1276,6 +1442,7 @@ void ALomTelekinesisBody::Tick(float DeltaSeconds)
 	// Only scale the spring and target speed. Gravity still acts on the full simulated mass.
 	const float Scale = GetResponseScale();
 	if (!bRolling) UpdateTurn(Transform, Now, DeltaSeconds, Scale);
+	KeepOrientation(Transform.GetRotation(), DeltaSeconds, Scale);
 	const bool bTK10 = UsesTK10();
 	const float Mass = Mesh->GetMass();
 	const float MassShare = Mass / Grips.Num();
@@ -1288,7 +1455,8 @@ void ALomTelekinesisBody::Tick(float DeltaSeconds)
 	const auto Pull = Trial.bExternalPickup
 		? LomTKCarryRules::MakePullResponse(Trial.Held.MassKg, Grips.Num(), Mesh->GetLinearDamping(),
 			DeltaSeconds, StiffnessPerKg, DampingPerKg,
-			bTK10 ? LomTKCarryRules::EPullModel::TK10 : LomTKCarryRules::EPullModel::TK09)
+			!bTK10 ? LomTKCarryRules::EPullModel::TK09
+				: bSoftSpring ? LomTKCarryRules::EPullModel::Soft : LomTKCarryRules::EPullModel::TK10)
 		: LomTKCarryRules::FPullResponse{};
 	const float Speed = TargetSpeedCmPerSec * (Trial.bExternalPickup ? Pull.SpeedScale : Scale);
 	// Compensate linear drag at the centre of mass. Applying it at the grip would add torque.
@@ -1331,7 +1499,9 @@ void ALomTelekinesisBody::Tick(float DeltaSeconds)
 		}
 		else if (bTK10)
 		{
-			const double Leverage = FVector::DistSquared(ForcePoint, Center) * MassOverInertia;
+			// Negative leverage applies the whole pull at the centre of mass.
+			const double Leverage = PullsThroughCenter(Grips.Num()) ? -1.
+				: FVector::DistSquared(ForcePoint, Center) * MassOverInertia;
 			const auto Forces = Pull.ResolveForces(Error, Velocity, CenterVelocity, Lift, MassShare, Leverage, ForceLimit);
 			Mesh->AddForceAtLocation(Forces.AtAnchor, ForcePoint);
 			Mesh->AddForce(Forces.AtCenter);

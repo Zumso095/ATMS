@@ -5,6 +5,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "LomTK01GameMode.generated.h"
 
+class ALomRagdollTestNPC;
 class ALomTelekinesisBody;
 class UStaticMeshComponent;
 
@@ -34,6 +35,8 @@ class LOMCHARACTERSYSTEM_API ALomTK01GameMode : public AGameModeBase
 public:
 	ALomTK01GameMode();
 	void ResetTrial(bool bPredictive);
+	/** Replaces the previous test ragdoll. It is optional, and ResetTrial removes it. */
+	ALomRagdollTestNPC* SpawnRagdoll(const FVector& Location = FVector(20, -250, 110));
 
 protected:
 	virtual void BeginPlay() override;
@@ -41,4 +44,7 @@ protected:
 private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ALomTelekinesisBody>> TrialBodies;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ALomRagdollTestNPC> TrialRagdoll;
 };

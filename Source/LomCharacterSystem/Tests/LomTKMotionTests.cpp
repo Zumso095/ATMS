@@ -13,24 +13,29 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLomTKMotionGripOffset, "Lom.Telekinesis.Motion
 bool FLomTKMotionGripOffset::RunTest(const FString& Parameters)
 {
 	FVector Velocity(100., 0., 0.);
-	const auto Advance = [&](FVector Fixed, FVector Error, bool bSettling, double Budget = 7.)
+	const auto Advance = [&](FVector Fixed, FVector Error, bool bSettling, double Lead = 10.)
 	{
-		return FLomMotionSmoother::BoundGripOffset(Fixed, Error, Budget, 0.02, bSettling, Velocity);
+		return FLomMotionSmoother::LeadGripOffset(Fixed, Error, Lead, 0.02, bSettling, Velocity);
 	};
 	const FVector Distant(50., 0., 0.);
-	TestTrue(TEXT("Immediate motion"), Advance({}, Distant, false).Equals(FVector(2., 0., 0.)));
-	TestEqual(TEXT("No correction inside the inner radius"), Velocity.X, 100.);
-	TestEqual(TEXT("No delay added to current step"), Advance({3., 0., 0.}, Distant, false).X, 5.);
-	TestTrue(TEXT("Reduce outward velocity before clipping"), Velocity.X > 0. && Velocity.X < 100.);
-	TestTrue(TEXT("Translation respects remaining rotation budget"),
-		FMath::IsNearlyEqual(Advance({4., 8., 0.}, Distant, false, 3.).Size(), 3.));
+	const double First = Advance({}, Distant, false).X;
+	TestTrue(TEXT("Immediate motion"), First > 1.8 && First <= 2.);
+	TestEqual(TEXT("Spring velocity is left alone"), Velocity.X, 100.);
+	Velocity = FVector::ZeroVector;
+	const double Near = Advance({5., 0., 0.}, Distant, false).X / 5.;
+	const double Far = Advance({20., 0., 0.}, Distant, false).X / 20.;
+	TestTrue(TEXT("Pull back grows with the lead"), Near > 0.9 && Far < Near && Far > 0.5);
+	const double Step = Advance({15.2, 0., 0.}, Distant, false).X - Advance({15., 0., 0.}, Distant, false).X;
+	TestTrue(TEXT("No hard limit inside the working range"), Step > 0.1 && Step < 0.2);
+	TestTrue(TEXT("Safety limit"), Advance({40., 40., 0.}, Distant, false).Size() <= 25. + UE_DOUBLE_KINDA_SMALL_NUMBER);
 	Velocity = FVector(300., 0., 0.);
-	TestEqual(TEXT("Do not spend lateral error as forward travel"), Advance({}, {1., 8., 0.}, true).X, 1.);
+	const double Forward = Advance({}, {1., 8., 0.}, true).X;
+	TestTrue(TEXT("Do not spend lateral error as forward travel"), Forward > 0.9 && Forward <= 1.);
 	TestEqual(TEXT("Reconciled velocity"), Velocity.X, 50.);
 	TestTrue(TEXT("No outward step after crossing the aim"), Advance({}, {-1., 2., 0.}, true).IsNearlyZero());
 	TestTrue(TEXT("Outward momentum cleared"), Velocity.IsNearlyZero());
 	Velocity = Distant;
-	TestTrue(TEXT("No translation when rotation uses the budget"), Advance(Distant, Distant, false, 0.).IsNearlyZero());
+	TestTrue(TEXT("No lead allowed"), Advance(Distant, Distant, false, 0.).IsNearlyZero());
 	TestTrue(TEXT("No hidden momentum"), Velocity.IsNearlyZero());
 	return true;
 }

@@ -50,6 +50,8 @@ public:
 	virtual void AddControllerPitchInput(float Val) override;
 	virtual void AddControllerYawInput(float Val) override;
 	virtual void AddControllerRollInput(float Val) override;
+	/** On a ladder or a zipline the body does not follow the camera. */
+	virtual void FaceRotation(FRotator NewControlRotation, float DeltaTime = 0.f) override;
 
 
 

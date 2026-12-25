@@ -7,6 +7,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
+#include "Telekinesis/LomRagdollTestNPC.h"
 #include "Telekinesis/LomTK01Character.h"
 #include "Telekinesis/LomTK01HUD.h"
 #include "Telekinesis/LomTelekinesisBody.h"
@@ -115,6 +116,8 @@ void ALomTK01GameMode::ResetTrial(bool bPredictive)
 		}
 	}
 	TrialBodies.Reset();
+	if (IsValid(TrialRagdoll)) TrialRagdoll->Destroy();
+	TrialRagdoll = nullptr;
 
 	// Recreate the same pair so the previous mode's velocity and grips cannot leak into a run.
 	for (bool bHeavy : {true, false})
@@ -129,4 +132,13 @@ void ALomTK01GameMode::ResetTrial(bool bPredictive)
 			TrialBodies.Add(Body);
 		}
 	}
+}
+
+ALomRagdollTestNPC* ALomTK01GameMode::SpawnRagdoll(const FVector& Location)
+{
+	if (IsValid(TrialRagdoll)) TrialRagdoll->Destroy();
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	TrialRagdoll = GetWorld()->SpawnActor<ALomRagdollTestNPC>(Location, FRotator::ZeroRotator, Params);
+	return TrialRagdoll;
 }

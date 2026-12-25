@@ -39,6 +39,7 @@ public class LomCharacterSystem : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
             "CoreOnline",
+            "NetCore",
             "OnlineSubsystem",
             "OnlineSubsystemUtils",
             "AudioMixer",

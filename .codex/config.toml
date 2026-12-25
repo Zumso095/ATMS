@@ -1,4 +1,4 @@
-[mcp_servers.unreal]
+[mcp_servers.unreal_atms]
 command = "py"
 args = ["-3", "-I", "-B", ".claude/skills/ue-mcp/mcp_dispatcher.py", "--stdio"]
 startup_timeout_sec = 20

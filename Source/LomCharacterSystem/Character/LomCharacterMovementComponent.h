@@ -4,8 +4,11 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Traversal/LomTraversalRules.h"
 
 #include "LomCharacterMovementComponent.generated.h"
+
+class ULomTraversalComponent;
 
 /**
  * Character movement used by ALomCharacter.
@@ -16,6 +19,9 @@
  * irregular steps on the listen server's screen. With bServerTickRemotePoseEveryFrame
  * the mesh ticks its pose every server frame instead; root motion montages keep the
  * engine's per-move ticking.
+ *
+ * Also moves the character along ladders and ziplines (custom modes, see ELomCustomMovement).
+ * The place comes from ULomTraversalComponent, climb input and release travel with the saved moves.
  */
 UCLASS()
 class LOMCHARACTERSYSTEM_API ULomCharacterMovementComponent : public UCharacterMovementComponent
@@ -30,7 +36,7 @@ public:
 	/**
 	 * Server only: after a remote client touched a physics item it owns (e.g. a pushed box handed to it
 	 * via SetOwner), accept the client's position for this many seconds instead of correcting it.
-	 * The server sees client-owned items late (SmoothSync interpolation), so its capsule would hit them
+	 * The server sees client-owned items late, so its capsule would hit them
 	 * and rubber-band the pusher. 0 disables.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Character Movement (Networking)", meta = (ClampMin = "0", Units = "s"))
@@ -61,7 +67,42 @@ public:
 	using Super::ServerShouldUseAuthoritativePosition;
 	virtual bool ServerShouldUseAuthoritativePosition(float ClientTimeStamp, float DeltaTime, const FVector& Accel, const FVector& ClientWorldLocation, const FVector& RelativeClientLocation, FMovementBaseInterfaceData* ClientMovementBaseInterfaceData, FName ClientBaseBoneName, uint8 ClientMovementMode) override;
 
+	/** Set by ULomTraversalComponent while it lives on the character. */
+	void SetTraversal(ULomTraversalComponent* InTraversal);
+	bool IsInCustomMode(ELomCustomMovement Mode) const { return MovementMode == MOVE_Custom && CustomMovementMode == static_cast<uint8>(Mode); }
+	bool IsTraversing() const { return IsInCustomMode(ELomCustomMovement::Ladder) || IsInCustomMode(ELomCustomMovement::Zipline); }
+
+	/** Lets go and falls. bReachedEnd: the zipline is over, not left on the way. */
+	void LeaveTraversal(bool bReachedEnd);
+
+	/** Owning player: let go with the next move. */
+	void RequestTraversalRelease() { bReleasePressed = true; }
+
+	virtual FNetworkPredictionData_Client* GetPredictionData_Client() const override;
+	virtual void UpdateFromCompressedFlags(uint8 Flags) override;
+	virtual void UpdateCharacterStateBeforeMovement(float DeltaSeconds) override;
+	virtual void PhysicsRotation(float DeltaTime) override;
+
+protected:
+	virtual void ControlledCharacterMove(const FVector& InputVector, float DeltaSeconds) override;
+	virtual void PhysCustom(float DeltaTime, int32 Iterations) override;
+	virtual void OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode) override;
+
 private:
+	friend class FSavedMove_LomCharacter;
+
+	void PhysLadder(float DeltaTime);
+	void PhysZipline(float DeltaTime);
+	FQuat TurnTowards(float Yaw, float DeltaTime) const;
+
+	TWeakObjectPtr<ULomTraversalComponent> Traversal;
+
+	/** Key press that waits for the next move. */
+	bool bReleasePressed = false;
+	/** State of the current move, saved for the server and for replays. */
+	bool bWantsRelease = false;
+	int8 ClimbInput = 0;
+
 	bool ShouldTickRemotePoseEveryFrame() const;
 
 	/** Server-side copy of a character controlled by a remote client. */

@@ -1,5 +1,15 @@
 #include "Telekinesis/LomTKCarryRules.h"
+#include "HAL/IConsoleManager.h"
 #include <limits>
+
+namespace
+{
+	TAutoConsoleVariable<float> StrainKg(TEXT("Lom.TK.StrainKg"), 36.f,
+		TEXT("Pull of one player on a body that needs more carriers, in kg of weight. 0: no pull at all. Read by the server."));
+	/** Lag behind the aim at which the pull reaches its limit. */
+	constexpr double StrainReachCm = 40.;
+	constexpr double StrainDampingRatio = 0.6;
+}
 
 int32 LomTKCarryRules::RequiredGrabbers(float MassKg)
 {
@@ -25,7 +35,8 @@ float LomTKCarryRules::ResponseScale(float MassKg, int32 ActiveGrips)
 FVector LomTKCarryRules::FPullResponse::Acceleration(const FVector& ErrorCm, const FVector& PointVelocity) const
 {
 	if (MaxAcceleration <= 0.f || ErrorCm.ContainsNaN() || PointVelocity.ContainsNaN()) return FVector::ZeroVector;
-	const FVector Requested = ErrorCm * Stiffness - PointVelocity * Damping;
+	const double Ease = EaseCm > 0.f ? FMath::Clamp(ErrorCm.Size() / EaseCm, 0.5, 1.) : 1.;
+	const FVector Requested = ErrorCm * (Stiffness * Ease) - PointVelocity * Damping;
 	if (BrakeRate <= 0.f || Requested.SizeSquared() <= FMath::Square(double(MaxAcceleration)))
 	{
 		return Requested.GetClampedToMaxSize(MaxAcceleration);
@@ -62,6 +73,29 @@ LomTKCarryRules::FGripForces LomTKCarryRules::FPullResponse::ResolveForces(const
 	return {Spring * (Limit * Fraction), Support + (Drag + Spring * (1. - Fraction)) * Limit};
 }
 
+double LomTKCarryRules::StrainForceLimit(double GravityCmPerSec2)
+{
+	// A value at the capacity itself would let one player float a body just over the threshold.
+	return FMath::Clamp(double(StrainKg.GetValueOnGameThread()), 0., 0.95 * CapacityKgPerPlayer)
+		* FMath::Abs(GravityCmPerSec2);
+}
+
+FVector LomTKCarryRules::StrainForce(const FVector& ErrorCm, const FVector& PointVelocity,
+	double EffectiveMassKg, float DeltaSeconds, double ForceLimit)
+{
+	if (ErrorCm.ContainsNaN() || PointVelocity.ContainsNaN() || !FMath::IsFinite(EffectiveMassKg)
+		|| EffectiveMassKg <= 0. || !FMath::IsFinite(DeltaSeconds) || DeltaSeconds <= 0.f
+		|| !FMath::IsFinite(ForceLimit) || ForceLimit <= 0.) return FVector::ZeroVector;
+	// Soften only what the timestep cannot integrate. The static force must stay at the limit,
+	// because the body usually rests on the floor and barely moves.
+	const double Step = DeltaSeconds;
+	const double Stiffness = FMath::Min(ForceLimit / StrainReachCm, 0.25 * EffectiveMassKg / FMath::Square(Step));
+	const double Damping = 2. * StrainDampingRatio * FMath::Sqrt(Stiffness * EffectiveMassKg);
+	const double StableDamping = Damping / (1. + Step * Damping / EffectiveMassKg);
+	return ((ErrorCm * Stiffness).GetClampedToMaxSize(ForceLimit) - PointVelocity * StableDamping)
+		.GetClampedToMaxSize(ForceLimit);
+}
+
 LomTKCarryRules::FPullResponse LomTKCarryRules::MakePullResponse(float MassKg, int32 ActiveGrips,
 	float LinearDamping, float DeltaSeconds, float StiffnessPerKg, float DampingPerKg, EPullModel Model)
 {
@@ -75,9 +109,10 @@ LomTKCarryRules::FPullResponse LomTKCarryRules::MakePullResponse(float MassKg, i
 	// comes from the acceleration limit, without a long delay when following a moving target.
 	FPullResponse Result;
 	Result.SpeedScale = FMath::Sqrt(Scale);
-	const bool bResponsive = Model == EPullModel::TK10;
-	const double K = StiffnessPerKg * Scale * (bResponsive ? 3. : 1.);
-	const double D = DampingPerKg * Result.SpeedScale * (bResponsive ? 1.75 : 1.);
+	const bool bResponsive = Model != EPullModel::TK09;
+	const bool bSoft = Model == EPullModel::Soft;
+	const double K = StiffnessPerKg * Scale * (bSoft ? 1.2 : bResponsive ? 3. : 1.);
+	const double D = DampingPerKg * Result.SpeedScale * (bSoft ? 0.7 : bResponsive ? 1.75 : 1.);
 	const double Resistance = DeltaSeconds * (D + K * DeltaSeconds);
 	const double Gain = 1. / (1. + Resistance);
 	Result.Stiffness = static_cast<float>(K * Gain);
@@ -89,6 +124,7 @@ LomTKCarryRules::FPullResponse LomTKCarryRules::MakePullResponse(float MassKg, i
 		Result.SpeedScale *= 1.25f;
 		Result.StepResistance = static_cast<float>(Resistance);
 		Result.BrakeRate = 1.f / DeltaSeconds;
+		Result.EaseCm = bSoft ? 10.f : 0.f;
 	}
 	// The mesh already damps translation. Keep any excess damping and leave rotation alone.
 	Result.DampingCompensation = FMath::Min(LinearDamping, Result.Damping);

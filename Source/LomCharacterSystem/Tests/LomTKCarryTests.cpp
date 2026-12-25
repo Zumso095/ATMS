@@ -3,9 +3,13 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Components/StaticMeshComponent.h"
+#include "Engine/Engine.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/WorldSettings.h"
 #include "Misc/ScopeExit.h"
 #include "Telekinesis/LomTKCarryRules.h"
 #include "Telekinesis/LomTelekinesisBody.h"
@@ -117,6 +121,58 @@ bool FLomTKCarryStepResponse::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Heavier loads take longer to reach 90%"), Light.StepsTo90 > 0
 		&& EightKg.StepsTo90 < Medium.StepsTo90 && Medium.StepsTo90 < Full.StepsTo90);
 	TestEqual(TEXT("Shared beam reaches 90% at the same time as 40 kg solo"), Beam.StepsTo90, Full.StepsTo90);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLomTKCarrySoftSpring, "Lom.Telekinesis.Carry.SoftSpring",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLomTKCarrySoftSpring::RunTest(const FString& Parameters)
+{
+	using namespace LomTKCarryRules;
+	for (const float Dt : {1.f / 120.f, 1.f / 60.f, 1.f / 30.f})
+	{
+		const auto Run = [Dt](EPullModel Model, float MassKg, double& Peak, double& Late, double& Lag)
+		{
+			const auto Pull = MakePullResponse(MassKg, 1, 0.f, Dt, 100.f, 16.f, Model);
+			FVector Position = FVector::ZeroVector, Velocity = FVector::ZeroVector;
+			Peak = Late = 0.;
+			for (float Time = 0.f; Time < 3.f; Time += Dt)
+			{
+				Velocity += Pull.Acceleration(FVector(100., 0., 0.) - Position, Velocity) * Dt;
+				Position += Velocity * Dt;
+				Peak = FMath::Max(Peak, Position.X);
+				if (Time > 1.5f) Late = FMath::Max(Late, FMath::Abs(Position.X - 100.));
+			}
+			Position = Velocity = FVector::ZeroVector;
+			FVector Aim = FVector::ZeroVector;
+			for (float Time = 0.f; Time < 3.f; Time += Dt)
+			{
+				Aim.X += 120. * Dt;
+				Velocity += Pull.Acceleration(Aim - Position, Velocity) * Dt;
+				Position += Velocity * Dt;
+			}
+			Lag = Aim.X - Position.X;
+		};
+		double Peak, Late, Lag, HardPeak, HardLate, HardLag, HeavyPeak, HeavyLate, HeavyLag;
+		Run(EPullModel::Soft, 1.f, Peak, Late, Lag);
+		Run(EPullModel::TK10, 1.f, HardPeak, HardLate, HardLag);
+		Run(EPullModel::Soft, 40.f, HeavyPeak, HeavyLate, HeavyLag);
+		AddInfo(FString::Printf(TEXT("dt=%.1fms soft peak=%.1f late=%.2f lag=%.1f | hard %.1f %.2f %.1f | 40kg %.1f %.2f %.1f"),
+			Dt * 1000., Peak, Late, Lag, HardPeak, HardLate, HardLag, HeavyPeak, HeavyLate, HeavyLag));
+		TestTrue(TEXT("Swings a little past the target"), Peak > 101. && Peak < 135.);
+		TestTrue(TEXT("Swings more than the hard spring"), Peak > HardPeak);
+		TestTrue(TEXT("Comes to rest"), Late < 1. && HeavyLate < 5.);
+		TestTrue(TEXT("Follows a moving target about as closely"), Lag < 1.5 * HardLag);
+		TestTrue(TEXT("A heavy item trails further"), HeavyLag > Lag);
+	}
+	const auto Soft = MakePullResponse(1.f, 1, 0.f, 1.f / 60.f, 100.f, 16.f, EPullModel::Soft);
+	const auto Hard = MakePullResponse(1.f, 1, 0.f, 1.f / 60.f, 100.f, 16.f, EPullModel::TK10);
+	TestTrue(TEXT("Less stiff"), Soft.Stiffness < 0.6f * Hard.Stiffness);
+	TestEqual(TEXT("Same limit on acceleration"), Soft.MaxAcceleration, Hard.MaxAcceleration);
+	const auto Centred = Soft.ResolveForces(FVector(30., 0., 0.), FVector::ZeroVector, FVector::ZeroVector,
+		FVector(0., 0., 980.), 8.f, -1., 210000.f);
+	TestTrue(TEXT("No torque when carried by the centre"), Centred.AtAnchor.IsNearlyZero() && Centred.AtCenter.X > 0.);
 	return true;
 }
 
@@ -388,6 +444,100 @@ bool FLomTKMotionSmootherTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLomTKCarryStrain, "Lom.Telekinesis.Carry.Strain",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLomTKCarryStrain::RunTest(const FString& Parameters)
+{
+	using namespace LomTKCarryRules;
+	constexpr double Gravity = 980.;
+	const double Limit = StrainForceLimit(-Gravity);
+	TestTrue(TEXT("One player pulls"), Limit > 0.);
+	TestTrue(TEXT("An incomplete team never lifts"), Limit < CapacityKgPerPlayer * Gravity);
+	TestTrue(TEXT("The pull is bounded"),
+		StrainForce(FVector(0, 0, 1000), FVector(0, 0, -5000), 60., 1.f / 60.f, Limit).Size() <= Limit * 1.0001);
+	TestTrue(TEXT("A blocked body feels the full pull"), FMath::IsNearlyEqual(
+		StrainForce(FVector(0, 0, 100), FVector::ZeroVector, 12., 1.f / 30.f, Limit).Z, Limit, 1.));
+	TestTrue(TEXT("Invalid mass"), StrainForce(FVector::UpVector, FVector::ZeroVector, 0., 1.f / 60.f, Limit).IsZero());
+	for (const float Dt : {1.f / 120.f, 1.f / 60.f, 1.f / 20.f})
+	{
+		// The light end of a body must settle at the target at any frame rate.
+		double Position = 0., Velocity = 0., Peak = 0.;
+		for (float Time = 0.f; Time < 3.f; Time += Dt)
+		{
+			Velocity += StrainForce(FVector(30. - Position, 0, 0), FVector(Velocity, 0, 0), 3., Dt, Limit).X / 3. * Dt;
+			Position += Velocity * Dt;
+			Peak = FMath::Max(Peak, Position);
+		}
+		TestTrue(FString::Printf(TEXT("Settles at %.0f Hz"), 1.f / Dt), FMath::Abs(Position - 30.) < .5 && Peak < 40.);
+	}
+
+	struct FMotion { double Low = 0., Edge = 0., Shift = 0., Center = 0.; };
+	// A 100 cm crate on a real floor, held at the near top edge and pulled up and sideways.
+	const auto Pull = [this](float MassKg, int32 Holders, const FVector& Offset)
+	{
+		FMotion Out;
+		UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+		GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+		World->InitializeActorsForPlay(FURL());
+		World->GetWorldSettings()->NotifyBeginPlay();
+		ON_SCOPE_EXIT { GEngine->DestroyWorldContext(World); World->DestroyWorld(false); };
+		auto* Floor = World->SpawnActor<AStaticMeshActor>(FVector(0, 0, -50), FRotator::ZeroRotator);
+		Floor->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+		Floor->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+		Floor->SetActorScale3D(FVector(40, 40, 1));
+		const FTransform Spawn(FVector(0, 0, 51));
+		auto* Body = World->SpawnActorDeferred<ALomTelekinesisBody>(ALomTelekinesisBody::StaticClass(),
+			Spawn, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		Body->ConfigureTrial(true, false);
+		Body->FinishSpawning(Spawn);
+		Body->GetMesh()->SetWorldScale3D(FVector(1, 1, 1));
+		Body->GetMesh()->SetMassOverrideInKg(NAME_None, MassKg);
+		constexpr float Dt = 1.f / 60.f;
+		for (int32 I = 0; I < 60; ++I) { ++GFrameCounter; World->Tick(LEVELTICK_All, Dt); }
+		const FVector Rest = Body->GetActorLocation();
+		TArray<APawn*> Players;
+		TArray<FVector> Goals;
+		for (int32 I = 0; I < Holders; ++I)
+		{
+			auto* Pawn = World->SpawnActor<APawn>(FVector(-150, 0, 60), FRotator::ZeroRotator);
+			World->SpawnActor<APlayerController>()->Possess(Pawn);
+			const FVector Anchor = Rest + FVector(-49, (I - .5 * (Holders - 1)) * 40, 45);
+			TestTrue(TEXT("Grip accepted"), Body->TryGrip(Pawn, 1, Anchor, Anchor + Offset));
+			Players.Add(Pawn);
+			Goals.Add(Anchor + Offset);
+		}
+		for (int32 I = 0; I < 120; ++I)
+		{
+			for (int32 P = 0; P < Holders; ++P) Body->UpdateGrip(Players[P], 1, Goals[P]);
+			++GFrameCounter;
+			World->Tick(LEVELTICK_All, Dt);
+			const FBox Box = Body->GetMesh()->Bounds.GetBox();
+			Out.Low = FMath::Max(Out.Low, Box.Min.Z);
+			Out.Edge = FMath::Max(Out.Edge, Body->GetGripLocation(0).Z - Rest.Z - 45.);
+			Out.Center = FMath::Max(Out.Center, Body->GetActorLocation().Z - Rest.Z);
+			Out.Shift = FMath::Max(Out.Shift, FVector::Dist2D(Body->GetActorLocation(), Rest));
+		}
+		AddInfo(FString::Printf(TEXT("%.0f kg, %d holders: lowest point %.1f cm, edge %.1f, centre %.1f, shift %.1f"),
+			MassKg, Holders, Out.Low, Out.Edge, Out.Center, Out.Shift));
+		return Out;
+	};
+	// The held edge moves on an arc over the far one, so pull up and over.
+	const FVector Up(60, 0, 120), Side(-150, 0, 30);
+	const FMotion Light = Pull(50.f, 1, Up), Medium = Pull(70.f, 1, Up), Heavy = Pull(200.f, 1, Up);
+	const FMotion Pair = Pull(50.f, 2, Up), PairHeavy = Pull(110.f, 2, Up);
+	const FMotion Drag = Pull(50.f, 1, Side), DragHeavy = Pull(200.f, 1, Side);
+	for (const FMotion& Solo : {Light, Medium, Heavy, PairHeavy, Drag, DragHeavy})
+		TestTrue(TEXT("Too few players never take the body off the floor"), Solo.Low < 3.);
+	TestTrue(TEXT("One player raises the edge of 50 kg"), Light.Edge > 10.);
+	TestTrue(TEXT("One player raises the edge of 70 kg"), Medium.Edge > 5.);
+	TestTrue(TEXT("200 kg barely reacts"), Heavy.Edge < 2. && DragHeavy.Shift < 5.);
+	TestTrue(TEXT("One player drags 50 kg"), Drag.Shift > 15.);
+	TestTrue(TEXT("Two players lift 50 kg"), Pair.Low > 30.);
+	TestTrue(TEXT("Two of three raise the edge of 110 kg"), PairHeavy.Edge > 5.);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLomTKCarryMassChange, "Lom.Telekinesis.Carry.MassChange",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -428,7 +578,7 @@ bool FLomTKCarryMassChange::RunTest(const FString& Parameters)
 	TestTrue(TEXT("First anchor"), Grip(0));
 	TestFalse(TEXT("One pawn cannot supply two grips"), Grip(0));
 	Step();
-	TestEqual(TEXT("One cannot pull 80 kg"), Body->GetLastForceCount(), 0);
+	TestEqual(TEXT("One cannot carry 80 kg"), Body->GetLastForceCount(), 0);
 	TestFalse(TEXT("No solo vote"), Vote(0));
 	TestTrue(TEXT("Second anchor"), Grip(1));
 	Step();
@@ -456,7 +606,7 @@ bool FLomTKCarryMassChange::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Votes cleared on increase"), Body->GetPendingThrowCount(), 0);
 	Step();
 	TestEqual(TEXT("Both anchors kept"), Body->GetGripCount(), 2);
-	TestEqual(TEXT("No forces for two at 81 kg"), Body->GetLastForceCount(), 0);
+	TestEqual(TEXT("Two cannot carry 81 kg"), Body->GetLastForceCount(), 0);
 	TestEqual(TEXT("No impulse on increase"), Body->GetThrowCount(), 0);
 	TestTrue(TEXT("Third anchor"), Grip(2));
 	Step();
@@ -467,7 +617,7 @@ bool FLomTKCarryMassChange::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Two cannot throw 81 kg"), Body->GetThrowCount(), 0);
 	Body->ReleaseGrip(Players[2], 1);
 	Step();
-	TestEqual(TEXT("Loss stops all forces"), Body->GetLastForceCount(), 0);
+	TestEqual(TEXT("Loss stops carrying"), Body->GetLastForceCount(), 0);
 	TestEqual(TEXT("Loss cancels votes"), Body->GetPendingThrowCount(), 0);
 	TestTrue(TEXT("Third player returns"), Body->TryGrip(Players[2], 2, Center, Center));
 	Step();

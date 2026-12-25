@@ -134,3 +134,11 @@ void ALomCharacter::AddControllerRollInput(float Val)
 	Super::AddControllerRollInput(Val);
 }
 
+void ALomCharacter::FaceRotation(FRotator NewControlRotation, float DeltaTime)
+{
+	const ULomCharacterMovementComponent* Movement = Cast<ULomCharacterMovementComponent>(GetCharacterMovement());
+	if (!Movement || !Movement->IsTraversing())
+	{
+		Super::FaceRotation(NewControlRotation, DeltaTime);
+	}
+}

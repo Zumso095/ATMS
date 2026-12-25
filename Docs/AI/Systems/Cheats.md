@@ -2,7 +2,9 @@
 
 ## Назначение
 
-Консоль читов для записи трейлеров и проверки контента. Открывается в игре по F10 или Insert. Работает у всех игроков, а не только у хоста: команды, которые меняют мир, клиент отправляет на сервер. Отдельного флага запуска нет. Читы включает значение по умолчанию `BPC_Cheats.CheatsEnabled`. Для публичной сборки его нужно выключить.
+Консоль читов для записи трейлеров и проверки контента. Открывается в игре по F10 или Insert. Работает у всех игроков, а не только у хоста: команды, которые меняют мир, клиент отправляет на сервер. Когда читы доступны (функция `BPC_Cheats.CheatsAllowed`):
+- **В PIE** — всегда, у хоста и у клиента.
+- **В сборке и в режиме Standalone Game** — только если включена `CheatsEnabled`. Меняй её на компоненте `Cheats` внутри `Allien_PlayerController`: он может хранить своё значение, отличное от `BPC_Cheats`. Для публичной сборки она должна быть выключена.
 
 ## Ключевые ассеты
 
@@ -19,6 +21,8 @@
 
 ## Как работает
 
+**Открытие.** F10 и Insert привязаны к `/Game/Jelly/Cheats/IA_CheatConsole` в `IM_Jelly_Test`. Обычные узлы клавиш в UE 5.9 здесь не срабатывали, см. [Input.md](Input.md).
+
 **Ввод.** В `W_CheatConsole.OnPreviewKeyDown`:
 - Enter: команда сохраняется в историю и уходит в `BPC_Cheats.Exec`.
 - Esc/F10: консоль закрывается.
@@ -34,8 +38,8 @@
 `Exec` делит строку по `;` и для каждой части вызывает `RunCommand`.
 
 **Где выполняется команда.** `RunCommand` смотрит имя команды:
-- Серверные команды: `immortal stamina mana dna ammo quest item tpat moveat enemy ai`.
-  - `stamina` и `mana` обрабатывает `ExtraServerCmd`. Он вызывается первым в `RunWorldServer`, и если команда не его, выполнение идёт дальше по старой цепочке. Новые серверные команды удобно добавлять туда же, не переписывая большой `RunServerCommand`.
+- Серверные команды: `immortal stamina mana dna ammo quest item tpat moveat enemy ai kill`.
+  - `stamina`, `mana` и `kill` обрабатывает `ExtraServerCmd`. Он вызывается первым в `RunWorldServer`, и если команда не его, выполнение идёт дальше по старой цепочке. Новые серверные команды удобно добавлять туда же, не переписывая большой `RunServerCommand`.
   - На хосте они идут сразу в `RunServerCommand`.
   - На клиенте уходят через RPC `ServerRunCheat`. RPC-события созданы вручную, через MCP такие делать нельзя.
 - Остальные выполняются локально: `RunLocalCommand` → `RunCamCommand` → `RunWorldLocal`. Если команда не распознана, она уходит в консоль движка.
@@ -63,9 +67,9 @@
 
 `QuestCmd` разбирает аргумент: `all` → `CompleteAllQuests`, `side` → `CompleteSideQuests`, иначе ключ или номер → `QuestIndexOf` → `CompleteQuest`. Список квестов реплицируется, поэтому подсказка работает и у клиента. Строки с `;` не подсказываются. Enter выполняет команду с выбранным вариантом.
 
-## Команды (на 2026-12-08)
+## Команды (на 2026-12-24)
 
-`help`, `ui 0/1`, `fov`, `fly [0/1]`, `speed`, `logs 0/1`, `items`, `item <name>`, `immortal 0/1`, `stamina 0/1`, `mana 0/1`, `ammo <n>`, `tp`, `dna <human|mammal|bird|plant|unknown|all> <n>`, `quests`, `quest main/side1..3/side/all/<n>`, `slomo [x]`, `freeze 0/1`, `smooth <n>`, `dof <cm> [fstop]` / `dof 0`, `exposure <bias>/off`, `mark <n>`, `goto <n>`, `names 0/1`, `hands 0/1`, `enemies`, `enemy [hunter]`, `move [hunterN]`, `ai 0/1`, `music 0/1`, `gfx cinematic/epic`.
+`help`, `ui 0/1`, `fov`, `fly [0/1]`, `speed`, `logs 0/1`, `items`, `item <name>`, `kill` (убивает своего персонажа, при включённом `immortal` не действует), `immortal 0/1`, `stamina 0/1`, `mana 0/1`, `ammo <n>`, `tp`, `dna <human|mammal|bird|plant|unknown|all> <n>`, `quests`, `quest main/side1..3/side/all/<n>`, `slomo [x]`, `freeze 0/1`, `smooth <n>`, `dof <cm> [fstop]` / `dof 0`, `exposure <bias>/off`, `mark <n>`, `goto <n>`, `names 0/1`, `hands 0/1`, `enemies`, `enemy [hunter]`, `move [hunterN]`, `ai 0/1`, `music 0/1`, `gfx cinematic/epic`.
 
 ## Как добавить предметы в список спавна
 

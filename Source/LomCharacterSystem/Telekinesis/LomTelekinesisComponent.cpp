@@ -40,7 +40,7 @@ namespace
 	{
 		FCollisionQueryParams Params(SCENE_QUERY_STAT(LomTKTarget), false, &Pawn);
 		Params.AddIgnoredActor(&Body);
-		if (Body.IsExternalPickup() && IsValid(Body.GetMesh())) Params.AddIgnoredActor(Body.GetMesh()->GetOwner());
+		if (const AActor* Held = Body.GetHeldActor()) Params.AddIgnoredActor(Held);
 		FHitResult Hit;
 		return Pawn.GetWorld()->LineTraceSingleByChannel(Hit, Eye, Desired, ECC_Visibility, Params) ? Hit.ImpactPoint : Desired;
 	}
@@ -196,14 +196,14 @@ bool ULomTelekinesisComponent::Trace(const APawn& Pawn, const FVector& Origin, c
 		// here, then validate the ability and requested body in ServerBeginGrip.
 		const double MaxDistanceSq = FMath::Square(double(Range) + ExtraRange);
 		double BestDot = MinDot;
-		const UStaticMeshComponent* Best = nullptr;
+		const UPrimitiveComponent* Best = nullptr;
 		for (TActorIterator<ALomTelekinesisBody> It(GetWorld()); It; ++It)
 		{
 			if (!It->IsWorldPickup()) continue;
 			// A direct pickup (including a legacy item) takes precedence over assistance.
 			if (bHit && (Hit.GetActor() == It->GetExternalPickup() || !It->CanAssistPastHit(Hit.GetActor())))
 				return true;
-			const auto* Candidate = It->GetMesh();
+			const auto* Candidate = It->GetTargetComponent();
 			if (!IsValid(Candidate)) continue;
 			const FVector Delta = Candidate->Bounds.Origin - Origin;
 			if (Delta.SizeSquared() > MaxDistanceSq) continue;
@@ -446,7 +446,7 @@ void ULomTelekinesisComponent::ServerBeginGrip_Implementation(ALomTelekinesisBod
 	{
 		RequestedBody->AddTickPrerequisiteComponent(this);
 	}
-	const FVector LocalAnchor = RequestedBody->GetMesh()->GetComponentTransform().InverseTransformPosition(Hit.ImpactPoint);
+	const FVector LocalAnchor = RequestedBody->ToGripSpace(Hit.ImpactPoint);
 	ClientGripAccepted(Id, RequestedBody->GetGripRevision(), RequestedBody->GetGripCount(), LocalAnchor);
 }
 
@@ -575,7 +575,7 @@ void ULomTelekinesisComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 		// Remote grips have no local hold on the server. Check even between move
 		// packets, against the accepted target and the actual mesh, not the pawn.
 		const float BreakDistance = GetBreakDistance();
-		const auto* Mesh = ServerBody->GetMesh();
+		const auto* Mesh = ServerBody->GetTargetComponent();
 		if (BreakDistance > 0.f && IsValid(Mesh)
 			&& FVector::DistSquared(LastTarget, Mesh->GetComponentLocation()) > FMath::Square(double(BreakDistance)))
 		{

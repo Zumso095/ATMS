@@ -110,7 +110,21 @@ bool FLomTKWorldItemFilter::RunTest(const FString& Parameters)
 	// The two carts intentionally have different IsLoot values.
 	Check(TEXT("/Game/AllienTookMyStaff/ItemsS/ID_A_Cart.ID_A_Cart_C"), true);
 	Check(TEXT("/Game/AllienTookMyStaff/ItemsS/ID_A_Cart1.ID_A_Cart1_C"), true);
-	Check(TEXT("/Game/Jelly/Items/Useable/MedKit/ID_J_Medkit.ID_J_Medkit_C"), false);
+	Check(TEXT("/Game/Jelly/Items/Useable/MedKit/ID_J_Medkit.ID_J_Medkit_C"), true);
+	// Gadgets stay inventory items: telekinesis only moves the pickup lying in the world.
+	Check(TEXT("/Game/Jelly/Items/Gadgets/Scanner/ID_J_Scanner.ID_J_Scanner_C"), true);
+	Check(TEXT("/Game/Jelly/Items/Gadgets/Snap/ID_J_Snap.ID_J_Snap_C"), true);
+	Check(TEXT("/Game/Jelly/Items/Gadgets/Thermal/ID_J_Thermal.ID_J_Thermal_C"), true);
+	Check(TEXT("/Game/Jelly/Items/Gadgets/Camera/ID_J_Camera.ID_J_Camera_C"), true);
+	Check(TEXT("/Game/Jelly/Items/Gadgets/Hologram/ID_J_Hologram.ID_J_Hologram_C"), true);
+	Check(TEXT("/Game/Jelly/Items/Gadgets/DNA_Vacuum/ID_J_DNAVacuum.ID_J_DNAVacuum_C"), true);
+	Check(TEXT("/Game/Jelly/Items/Gadgets/Vacuum/ID_A_Vacuum.ID_A_Vacuum_C"), true);
+	Check(TEXT("/Game/Jelly/Items/Gadgets/NewDNAVacuum/ID_J_DNATank.ID_J_DNATank_C"), true);
+	// This definition names its own pickup class, a child of the standard one.
+	TestNotNull(TEXT("Vacuum pickup class"), LoadClass<AActor>(nullptr,
+		TEXT("/Game/Jelly/Items/Gadgets/NewDNAVacuum/B_J_NewDNAVacuumPickup.B_J_NewDNAVacuumPickup_C")));
+	Check(TEXT("/Game/Jelly/Items/Gadgets/NewDNAVacuum/ID_J_NewDNAVacuum.ID_J_NewDNAVacuum_C"), true);
+	Check(TEXT("/Game/Jelly/Items/ID_J_TestItem.ID_J_TestItem_C"), false);
 	return true;
 }
 
@@ -137,7 +151,7 @@ bool FLomTKItemModeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Special targets keep their existing behavior"), AllowsLegacyItem(*Item, false));
 
 	Item->TelekinesisMode = EMode::Legacy;
-	TestFalse(TEXT("Legacy keeps Smooth Sync"), SupportsWorldItem(*Item));
+	TestFalse(TEXT("Legacy skips shared binding"), SupportsWorldItem(*Item));
 	TestTrue(TEXT("Legacy allows original grab"), AllowsLegacyItem(*Item, false));
 	TestTrue(TEXT("Legacy takes precedence over world eligibility"), AllowsLegacyItem(*Item, true));
 
@@ -209,17 +223,6 @@ namespace LomTKPickupTests
 			TEXT("/Game/AllienTookMyStaff/ItemsS/%s.%s_C"), Item.Definition, Item.Definition);
 	}
 
-	static bool HasActiveSmoothSync(AActor* Actor)
-	{
-		TInlineComponentArray<UActorComponent*> Components(Actor);
-		for (UActorComponent* Component : Components)
-		{
-			if (IsValid(Component) && Component->GetClass()->GetPathName() == TEXT("/Script/SmoothSyncPlugin.SmoothSync")
-				&& (Component->IsActive() || Component->IsComponentTickEnabled() || Component->GetIsReplicated())) return true;
-		}
-		return false;
-	}
-
 	static bool LegacyGripDisabled(AActor* Actor)
 	{
 		const auto* Field = FindFProperty<FBoolProperty>(Actor->GetClass(), TEXT("CanGrab"));
@@ -256,7 +259,7 @@ namespace LomTKPickupTests
 				if (!IsPickup(Owner) || Owner->GetRootComponent() != Physical || !Physical->IsSimulatingPhysics()
 					|| !Owner->GetIsReplicated() || !Owner->IsReplicatingMovement() || !It->GetIsReplicated()
 					|| (ExpectedAsset && Physical->GetStaticMesh() != ExpectedAsset)
-					|| !LegacyGripDisabled(Owner) || HasActiveSmoothSync(Owner) || HasActiveSmoothSync(*It)) continue;
+					|| !LegacyGripDisabled(Owner)) continue;
 				if (Body.IsValid() && Body.Get() != *It) return false;
 				Body = *It;
 				Pickup = Owner;
@@ -273,7 +276,7 @@ namespace LomTKPickupTests
 				&& Body->GetMesh() == Mesh.Get() && Mesh->GetOwner() == Pickup.Get()
 				&& Mesh->IsRegistered() && Mesh->GetStaticMesh() && Mesh->IsSimulatingPhysics()
 				&& Pickup->GetRootComponent() == Mesh.Get() && Pickup->IsReplicatingMovement()
-				&& LegacyGripDisabled(Pickup.Get()) && !HasActiveSmoothSync(Pickup.Get()) && !HasActiveSmoothSync(Body.Get());
+				&& LegacyGripDisabled(Pickup.Get());
 		}
 
 		bool PresentationMatches(bool bExpectCopy, bool bLog = false) const
@@ -332,10 +335,10 @@ namespace LomTKPickupTests
 			if (!IsArena(World.Get())) return;
 			UStaticMeshComponent* Current = Body.IsValid() ? Body->GetMesh() : nullptr;
 			AActor* Owner = IsValid(Current) ? Current->GetOwner() : nullptr;
-			UE_LOG(LogTemp, Display, TEXT("TK01 pickup world=%s pickups=%d body=%s owner=%s asset=%s sync=%d grips=%d z=%.1f"),
+			UE_LOG(LogTemp, Display, TEXT("TK01 pickup world=%s pickups=%d body=%s owner=%s asset=%s grips=%d z=%.1f"),
 				*World->GetName(), CountPickups(World.Get()), *GetNameSafe(Body.Get()), *GetNameSafe(Owner),
 				*GetNameSafe(IsValid(Current) ? Current->GetStaticMesh() : nullptr),
-				IsValid(Owner) && HasActiveSmoothSync(Owner) ? 1 : 0, Body.IsValid() ? Body->GetGripCount() : -1,
+				Body.IsValid() ? Body->GetGripCount() : -1,
 				IsValid(Current) ? Current->GetComponentLocation().Z : 0.);
 			if (Intact())
 			{
@@ -423,14 +426,14 @@ namespace LomTKPickupTests
 				return true;
 			}
 
-			if (!Server.Intact()) return Finish(TEXT("server lost pickup mesh or SmoothSync active"));
+			if (!Server.Intact()) return Finish(TEXT("server lost pickup mesh or movement replication"));
 			if (!Server.PresentationMatches(false)) return Finish(TEXT("server replaced physical pickup presentation"));
 			if (Phase == EPhase::SingleGrip && !Server.StateMatches(Item, 1))
 				return Finish(TEXT("server lost held state after first release"));
 			for (const FView& Client : Clients)
 			{
 				if (!Client.Intact() || Client.Mesh->GetStaticMesh() != Server.Mesh->GetStaticMesh())
-					return Finish(TEXT("client lost pickup mesh or SmoothSync active"));
+					return Finish(TEXT("client lost pickup mesh or movement replication"));
 				// Both replica counts are valid in flight, but the held state must never drop.
 				if (Phase == EPhase::SingleGrip && !Client.StateMatches(Item, 2) && !Client.StateMatches(Item, 1))
 					return Finish(TEXT("client lost held state after first release"));

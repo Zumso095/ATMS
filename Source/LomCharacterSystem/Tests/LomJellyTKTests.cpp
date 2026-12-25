@@ -8,6 +8,7 @@
 #include "GameplayEffectExtension.h"
 #include "AbilitySystemGlobals.h"
 #include "Camera/CameraComponent.h"
+#include "Components/SplineMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
@@ -636,7 +637,7 @@ namespace LomTKNetworkPilot
 				if (bWithCargo)
 					UE_LOG(LogTemp, Display, TEXT("JellyTK CartCargoTrial PASS samples=%d maxCm=%.3f maxDeg=%.3f noLoad=1 unloaded=1 massRestored=1"),
 						CargoSamples, CargoErrorCm, CargoErrorDeg);
-				UE_LOG(LogTemp, Display, TEXT("JellyTK %s PASS drag=%.1f lift=%.1f grips=1/2/1/0 landed=1 smoothSync=0 ownerUnchanged=1 restored=1 cargo=%d restKg=%.2f tkKg=%.2f soloLift=%.1f afterDrop=%.1f soloThrow=0"),
+				UE_LOG(LogTemp, Display, TEXT("JellyTK %s PASS drag=%.1f lift=%.1f grips=1/2/1/0 landed=1 ownerUnchanged=1 restored=1 cargo=%d restKg=%.2f tkKg=%.2f soloLift=%.1f afterDrop=%.1f soloThrow=0"),
 					TrialKg > 0.f ? TEXT("CartMassTrial") : TEXT("CartWorldTrial"), DragCm, Peak, bWithCargo,
 					ServerRest.CartRest.MassKg, ServerRest.CartHeld.MassKg, SoloHeight, RemainingHeight);
 				return;
@@ -839,7 +840,7 @@ namespace LomTKNetworkPilot
 			auto* Mesh = Item ? Cast<UPrimitiveComponent>(Item->GetRootComponent()) : nullptr;
 			const auto* Grab = Item ? FindFProperty<FBoolProperty>(Item->GetClass(), TEXT("CanGrab")) : nullptr;
 			if (!Other || !Mesh || !Grab || !Pawn->HasAuthority() || Pawn->IsLocallyControlled() || !Pawn->IsPlayerControlled()
-				|| !Mesh->OnComponentHit.IsBound() || Item->GetOwner() || !CartSyncStopped(*Item)) return false;
+				|| !Mesh->OnComponentHit.IsBound() || Item->GetOwner() || !UsesEngineMovement(*Item)) return false;
 			auto Hit = [&]()
 			{
 				const FHitResult Contact(Pawn, Other, Item->GetActorLocation(), FVector::ForwardVector);
@@ -891,22 +892,9 @@ namespace LomTKNetworkPilot
 			if (Holding) Holding->AdjustDistance(static_cast<float>((Target - Eye).Size()) - Holding->GetHoldDistance());
 		}
 
-		static bool CartSyncStopped(const AActor& Actor, bool bLog = false)
+		static bool UsesEngineMovement(const AActor& Actor)
 		{
-			for (const auto* Component : Actor.GetComponents())
-			{
-				if (!Component || Component->GetFName() != TEXT("SmoothSync")) continue;
-				// A wake event can set the enable flag even after the adapter
-				// unregisters the tick. Verify actual scheduling and replication.
-				const bool bRegistered = Component->PrimaryComponentTick.IsTickFunctionRegistered();
-				const bool bStopped = !bRegistered && !Component->GetIsReplicated() && !Component->IsActive();
-				if (bLog || !bStopped)
-					UE_LOG(LogTemp, Display, TEXT("JellyTK cart sync net=%d enabled=%d registered=%d replicated=%d active=%d"),
-						int32(Actor.GetNetMode()), Component->IsComponentTickEnabled(), bRegistered,
-						Component->GetIsReplicated(), Component->IsActive());
-				return bStopped;
-			}
-			return false;
+			return Actor.IsReplicatingMovement() && !Actor.GetOwner();
 		}
 
 		bool CheckLegacyPush(APawn* Pusher) const
@@ -1041,11 +1029,8 @@ namespace LomTKNetworkPilot
 				{
 					if (Held != Fixture.Get() || LocalHeld != LocalFixture.Get() || !Owner.LegacyActive())
 						return Finish(TEXT("legacy server or client grab missing"));
-					bool bSync = false;
-					for (const auto* Component : LocalFixture->GetComponents())
-						if (Component && Component->GetFName() == TEXT("SmoothSync"))
-							bSync = Component->IsComponentTickEnabled() && Component->PrimaryComponentTick.IsTickFunctionRegistered();
-					if (!bSync) return Finish(TEXT("legacy client Smooth Sync not ticking"));
+					if (!UsesEngineMovement(*Fixture) || !UsesEngineMovement(*LocalFixture))
+						return Finish(TEXT("legacy item movement not replicated"));
 					if (LocalFixture->IsHidden() || !LocalFixture->GetRootComponent()->IsVisible())
 						return Finish(TEXT("legacy client pickup hidden"));
 					if (LegacyPull[0] < 5. || LegacyPull[1] < 5.)
@@ -1115,13 +1100,14 @@ namespace LomTKNetworkPilot
 			{
 				for (const auto& Copy : Copies)
 				{
-					if (!CartSyncStopped(*Copy->GetExternalPickup())) return Finish(TEXT("grip restarted Smooth Sync"));
+					if (!UsesEngineMovement(*Copy->GetExternalPickup())) return Finish(TEXT("grip stopped movement replication"));
 					if ((Copy->GetMesh()->GetOverlayMaterial() != nullptr) != bActive)
 						return Finish(TEXT("pickup overlay did not follow the replicated grip"));
 					if (!Copy->IsShowingVisualMesh()) continue;
 					TInlineComponentArray<UStaticMeshComponent*> Meshes(Copy.Get());
 					for (auto* Component : Meshes)
-						if (Component->IsVisible() && Component->GetOverlayMaterial() != Copy->GetMesh()->GetOverlayMaterial())
+						if (Component->IsVisible() && !Component->IsA<USplineMeshComponent>()
+							&& Component->GetOverlayMaterial() != Copy->GetMesh()->GetOverlayMaterial())
 							return Finish(TEXT("client visual is missing the grip overlay"));
 				}
 			}
@@ -1294,7 +1280,7 @@ namespace LomTKNetworkPilot
 			const bool bSoloLift = bCart && ServerRest.SoloLift();
 			const double MinDrag = ServerRest.CartHeld.MassKg >= 900.f ? 3. : 15.;
 			bool bReady = Beam->GetGripCount() == Expected && Beam->GetLastForceCount() == Expected;
-			if (bCart && !CartSyncStopped(*Fixture.Get(), Step == EStep::Aim)) return Finish(TEXT("server cart Smooth Sync not suppressed"));
+			if (bCart && !UsesEngineMovement(*Fixture.Get())) return Finish(TEXT("server cart movement not replicated"));
 			if (bCart && (Beam->GetPendingThrowCount() || Beam->GetThrowCount())) return Finish(TEXT("solo cart throw or vote accepted"));
 			if (Step != EStep::Aim || bCart) bReady &= ServerRest.Matches(*Beam.Get(), Expected, bCart);
 			if (Step == EStep::Solo)
@@ -1363,7 +1349,7 @@ namespace LomTKNetworkPilot
 						const auto* Cart = Copy->GetExternalPickup();
 						if (!IsValid(Cart) || Cart->GetClass() != Fixture->GetClass() || Hit.GetComponent() != Copy->GetMesh())
 							return Schedule();
-						if (Cart->GetOwner() || !CartSyncStopped(*Cart, true)) return Finish(TEXT("unexpected client cart owner or Smooth Sync"));
+						if (!UsesEngineMovement(*Cart)) return Finish(TEXT("unexpected client cart owner or movement not replicated"));
 						bReady &= LocalRest[I].Matches(*Copy, 0, true);
 						CartAnchor[I] = Hit.ImpactPoint;
 					}
@@ -1378,7 +1364,7 @@ namespace LomTKNetworkPilot
 					if ((Step == EStep::DropOne || Step == EStep::Repeat)
 						&& (!Copy->GetGripCount() || !LocalRest[I].Matches(*Copy, Copy->GetGripCount())))
 						return Finish(TEXT("lost pickup support while first player still holding"));
-					if (bCart && !CartSyncStopped(*Copy->GetExternalPickup())) return Finish(TEXT("client cart Smooth Sync resumed"));
+					if (bCart && !UsesEngineMovement(*Copy->GetExternalPickup())) return Finish(TEXT("client cart movement not replicated"));
 					const bool bHolding = !bEnded && bHeld[I];
 					bReady &= LocalRest[I].Matches(*Copy, Expected, bCart) && Input->IsGripConfirmed() == bHolding
 						&& Input->GetLocalBody() == (bHolding ? Copy : nullptr) && Input->IsPilotAbilityActive() == bHolding;
@@ -1830,10 +1816,10 @@ namespace LomTKNetworkPilot
 		TEXT("Release Fire during a throw charge and verify no throw or mana cost."),
 		FConsoleCommandDelegate::CreateStatic(&RunThrowTrial, FTrial::EThrowInput::Cancel));
 	static FAutoConsoleCommand ThrowLegacyTrialCommand(TEXT("Lom.JellyTK.ThrowLegacyTrial"),
-		TEXT("Verify the original Smooth Sync throw in isolated PIE with -unattended -JellyTKItemModeTrial."),
+		TEXT("Verify the original throw in isolated PIE with -unattended -JellyTKItemModeTrial."),
 		FConsoleCommandDelegate::CreateStatic(&RunThrowTrial, FTrial::EThrowInput::Legacy));
 	static FAutoConsoleCommand LegacyTrialCommand(TEXT("Lom.JellyTK.LegacyTrial"),
-		TEXT("Verify legacy grab and Smooth Sync in isolated unattended PIE with -JellyTKItemModeTrial."),
+		TEXT("Verify legacy grab and movement replication in isolated unattended PIE with -JellyTKItemModeTrial."),
 		FConsoleCommandDelegate::CreateStatic(&RunTrial, EFixture::Box, ELomItemTelekinesisMode::Legacy));
 	static FAutoConsoleCommand LegacyRotationTrialCommand(TEXT("Lom.JellyTK.LegacyRotationTrial"),
 		TEXT("Verify remote legacy rotation on the server and client in isolated PIE with -unattended -JellyTKItemModeTrial."),
@@ -1854,7 +1840,7 @@ namespace LomTKNetworkPilot
 		TEXT("Re-grip a seated lock and carry a second 25 kg pickup in lobby PIE."),
 		FConsoleCommandDelegate::CreateStatic(&RunTrial, EFixture::ReloadCart, ELomItemTelekinesisMode::SharedPhysics));
 	static FAutoConsoleCommand CartLegacyTrialCommand(TEXT("Lom.JellyTK.CartLegacyTrial"),
-		TEXT("Verify legacy cart grab and Smooth Sync in isolated unattended PIE with -JellyTKItemModeTrial."),
+		TEXT("Verify legacy cart grab and movement replication in isolated unattended PIE with -JellyTKItemModeTrial."),
 		FConsoleCommandDelegate::CreateStatic(&RunTrial, EFixture::Cart, ELomItemTelekinesisMode::Legacy));
 	static FAutoConsoleCommand CartDisabledTrialCommand(TEXT("Lom.JellyTK.CartDisabledTrial"),
 		TEXT("Verify blocked cart grab in isolated unattended PIE with -JellyTKItemModeTrial."),

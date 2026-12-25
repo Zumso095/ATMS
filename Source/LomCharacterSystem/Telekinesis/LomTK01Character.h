@@ -29,8 +29,12 @@ private:
 	void Pull();
 	void ResetDefault();
 	void ResetPredictive();
+	void ResetRagdoll();
 	double NextResetTime = 0.;
 
 	UFUNCTION(Server, Reliable)
 	void ServerResetTrial(bool bPredictive);
+
+	UFUNCTION(Server, Reliable)
+	void ServerResetRagdoll();
 };

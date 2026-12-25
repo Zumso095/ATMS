@@ -5,10 +5,13 @@
 
 Проект: Unreal Engine 5.9 (с 23.12.2026, см. [Engine.md](Engine.md)), `LomCharacterSystem.uproject`. Основной контент лежит в `/Game/Jelly/...` и `/Game/AllienTookMyStaff/...` (папки `Content/`), общие ассеты — рядом в `/Game/...`. С 22.12.2026 в одноимённых плагинах остались только `GameFeatureData`, см. [ContentLayout.md](ContentLayout.md). Геймплей построен на GAS (Gameplay Ability System), большая часть логики — Blueprint.
 
+Как игра **должна** работать, описано отдельно: [карта дизайн-документов](../Design/GDD/README.md). Заметки ниже — о том, как она сделана.
+
 ## Оглавление
 
 | Файл | О чём |
 |---|---|
+| [Дизайн-документы](../Design/GDD/README.md) | Карта «система → документ геймдизайнера → связи», [открытые вопросы](../Design/GDD/OpenQuestions.md), [журнал важных изменений](../Design/GDD/Changes.md) |
 | [Architecture.md](Architecture.md) | Кто за что отвечает: GameMode, PlayerController, PlayerState, персонаж, GAS, UI-слои, смерть и возрождение |
 | [Conventions.md](Conventions.md) | Общий регламент BP и C++. Ответственность, размещение, именование, сеть, межсистемные вызовы и выбор проверки |
 | [ContentLayout.md](ContentLayout.md) | Где лежит контент после переноса из плагинов Jelly и AllienTookMyStaff, редиректы старых путей, как влить старую ветку |
@@ -30,6 +33,8 @@
 | [Systems/Revive.md](Systems/Revive.md) | Воскрешение товарища: BPC_J_Revive, анимация на коленях, блокировка через GE, голова в 1-м лице |
 | [Systems/Traps.md](Systems/Traps.md) | Ловушки: камера тревоги B_J_AlertCamera (обнаружение конус + трейс, таймеры, канал Camera) |
 | [Systems/Analytics.md](Systems/Analytics.md) | GameAnalytics: все события и их точный смысл, попытки и автозакрытие DNA, плейтайм, готовые воронки для сайта |
+| [Systems/Traversal.md](Systems/Traversal.md) | Лестницы и зиплайны: как поставить на уровень, настройки, хват троса в прыжке, сбивание, падение тела, где менять анимации и звуки |
+| [Systems/Input.md](Systems/Input.md) | Ввод: почему в UE 5.9 не срабатывают обычные узлы клавиш, как это распознать и перевести на Enhanced Input |
 | [Systems/Cheats.md](Systems/Cheats.md) | Консоль читов (F10) для контент-мейкеров: команды, сервер/клиент, подсказки, история, список предметов в DA_CheatItems, ограничения ссылок между плагинами |
 
 ## Как вести базу

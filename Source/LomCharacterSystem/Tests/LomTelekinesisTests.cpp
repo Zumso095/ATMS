@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Components/SplineMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/NetConnection.h"
@@ -42,7 +43,7 @@ namespace LomTKTests
 		bool bMatched = false;
 		for (const UStaticMeshComponent* Mesh : Meshes)
 		{
-			if (!Mesh->IsRegistered() || !Mesh->IsVisible()) continue;
+			if (!Mesh->IsRegistered() || !Mesh->IsVisible() || Mesh->IsA<USplineMeshComponent>()) continue;
 			++Visible;
 			bMatched = (Mesh != Beam.GetMesh()) == bActive && Mesh->GetComponentTransform().Equals(Display, 1.e-3);
 		}
@@ -295,13 +296,15 @@ bool FLomTelekinesisGripsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("First grip"), Beam->TryGrip(First, 1, A, A + Pull));
 	TestFalse(TEXT("One player cannot meet quorum alone"), Beam->TryGrip(First, 2, B, B + Pull));
 	Beam->Tick(1.f / 60.f);
-	TestEqual(TEXT("Single player cannot even drag"), Beam->GetLastForceCount(), 0);
+	TestEqual(TEXT("Single player cannot carry"), Beam->GetLastForceCount(), 0);
+	TestEqual(TEXT("Single player strains at the beam"), Beam->GetLastStrainCount(), 1);
 	TestTrue(TEXT("Independent ID spaces"), Beam->TryGrip(Second, 1, B, B + Pull));
 	Beam->ReleaseGrip(First, 2);
 	TestFalse(TEXT("Stale update rejected"), Beam->UpdateGrip(Second, 2, B));
 	TestEqual(TEXT("Stale release has no effect"), Beam->GetGripCount(), 2);
 	Beam->Tick(1.f / 60.f);
 	TestEqual(TEXT("Both grips exert force"), Beam->GetLastForceCount(), 2);
+	TestEqual(TEXT("No strain with a full team"), Beam->GetLastStrainCount(), 0);
 	TestNull(TEXT("Ownership stays with server"), Beam->GetOwner());
 	Beam->SetActorRotation(FRotator(0, 90, 0), ETeleportType::TeleportPhysics);
 	TestTrue(TEXT("Grip rotates with beam"), Beam->GetGripLocation(0).Equals(Center + FVector(95, 0, 0), 0.1));
@@ -309,7 +312,8 @@ bool FLomTelekinesisGripsTest::RunTest(const FString& Parameters)
 	Beam->Tick(1.f / 60.f);
 	TestEqual(TEXT("Unpossess removes exactly one grip"), Beam->GetGripCount(), 1);
 	TestTrue(TEXT("Other grip remains"), Beam->HasGrip(First, 1));
-	TestEqual(TEXT("Loss of quorum stops forces"), Beam->GetLastForceCount(), 0);
+	TestEqual(TEXT("Loss of quorum stops carrying"), Beam->GetLastForceCount(), 0);
+	TestEqual(TEXT("The remaining grip strains"), Beam->GetLastStrainCount(), 1);
 	Beam->SetActorLocation(FVector(1000, 0, 100), false, nullptr, ETeleportType::TeleportPhysics);
 	Beam->Tick(1.f / 60.f);
 	TestEqual(TEXT("Out of reach releases"), Beam->GetGripCount(), 0);
@@ -772,7 +776,8 @@ namespace LomTKTests
 					return Reject(TEXT("replication mode mismatch"));
 				if (It->HasAuthority() && It->GetLastForceCount() != (Count == 2 ? 2 : 0))
 					return Reject(TEXT("incorrect server force count"));
-				if (Stage == 2 && !(Position.Z < 25 && Position.Size2D() < 10)) return Reject(TEXT("solo beam moved"));
+				// One player may shift the beam or raise one end, but its centre stays near the floor.
+				if (Stage == 2 && !(Position.Z < 60)) return Reject(TEXT("solo beam lifted"));
 				if (Stage == 4 && !(Position.Z > 90)) return Reject(TEXT("lift Z <= 90"));
 				if (Stage == 5 && !(Position.Z > 90 && Position.Y > 30)) return Reject(TEXT("carry needs Z > 90 and Y > 30"));
 				if (Stage == 6 && !(FMath::Abs(It->GetActorRightVector().X) > 0.15)) return Reject(TEXT("turn below threshold"));
