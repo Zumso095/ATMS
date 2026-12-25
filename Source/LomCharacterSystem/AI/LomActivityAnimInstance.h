@@ -5,7 +5,7 @@
 #include "GameplayTagContainer.h"
 #include "LomActivityAnimInstance.generated.h"
 
-class ULomAIBehaviorStateComponent;
+
 
 /** Locomotion inputs. The activity component plays montages through the AnimGraph slot. */
 UCLASS(Blueprintable, Transient)
@@ -31,6 +31,15 @@ public:
 	UPROPERTY(Transient, BlueprintReadOnly, Category="AI|Behavior")
 	float AgitatedAlpha = 0.f;
 
+	UPROPERTY(Transient, BlueprintReadOnly, Category="AI|Behavior")
+	float BarkAlpha = 0.f;
+
+	UPROPERTY(Transient, BlueprintReadOnly, Category="AI|Behavior")
+	float BiteAlpha = 0.f;
+
+	UPROPERTY(Transient, BlueprintReadOnly, Category="AI|Behavior")
+	float SniffAlpha = 0.f;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Locomotion", meta=(ClampMin="1"))
 	float WalkSpeed = 100.f;
 
@@ -42,8 +51,4 @@ public:
 
 	UPROPERTY(Transient, BlueprintReadOnly, Category="Locomotion")
 	float RunAlpha = 0.f;
-
-private:
-	TWeakObjectPtr<ULomAIBehaviorStateComponent> BehaviorSource;
-	TWeakObjectPtr<AActor> CachedOwner;
 };

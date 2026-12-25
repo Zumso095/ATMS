@@ -1,15 +1,11 @@
 #include "AI/LomPigAIController.h"
+#include "AI/LomAIIdentity.h"
 #include "AI/LomPigCharacter.h"
 #include "AI/LomAIHabitat.h"
 #include "AI/StateTree/LomStateTreeTask_Escape.h"
 #include "Components/SphereComponent.h"
-#include "Components/StateTreeAIComponent.h"
+#include "AI/LomAIVoiceComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
-#include "Perception/AIPerceptionComponent.h"
-#include "Perception/AISenseConfig_Sight.h"
-#include "StateTree.h"
-#include "StateTreeEvents.h"
-#include "TimerManager.h"
 
 bool FLomPigStimuli::Hear(double Now, float Window)
 {
@@ -18,6 +14,16 @@ bool FLomPigStimuli::Hear(double Now, float Window)
 	if (Sounds.Num() < 3) return false;
 	Sounds.Reset();
 	return true;
+}
+
+bool FLomPigStimuli::ReactToNoise(double Now, float Window, ELomPigPhase Listener,
+	bool bIgnoreSnort, bool bNearbyThreat)
+{
+	if (bNearbyThreat || (Listener != ELomPigPhase::Idle && Listener != ELomPigPhase::Guard)) return false;
+	// A guard snort must never recruit another guard or sustain its focus timer.
+	if (bIgnoreSnort)
+		return false;
+	return Listener == ELomPigPhase::Guard || Hear(Now, Window);
 }
 
 bool FLomPigStimuli::Hit(double Now, float Window, int32 Limit)
@@ -29,111 +35,63 @@ bool FLomPigStimuli::Hit(double Now, float Window, int32 Limit)
 
 ALomPigAIController::ALomPigAIController()
 {
-	auto* Senses = CreateDefaultSubobject<UAIPerceptionComponent>(TEXT("AIPerception"));
-	SetPerceptionComponent(*Senses);
-	auto* Sight = CreateDefaultSubobject<UAISenseConfig_Sight>(TEXT("PigSight"));
-	Sight->SightRadius = 650.f;
-	Sight->LoseSightRadius = 750.f;
-	Sight->PeripheralVisionAngleDegrees = 180.f;
-	Sight->DetectionByAffiliation.bDetectEnemies = true;
-	Sight->DetectionByAffiliation.bDetectFriendlies = true;
-	Sight->DetectionByAffiliation.bDetectNeutrals = true;
-	Senses->ConfigureSense(*Sight);
-	Senses->SetDominantSense(Sight->GetSenseImplementation());
+	ConfigureSight(TEXT("PigSight"), 650.f, 750.f);
 }
 
-void ALomPigAIController::OnPossess(APawn* InPawn)
+void ALomPigAIController::PrepareBehavior_Implementation(APawn* InPawn)
 {
-	Super::OnPossess(InPawn);
+	Super::PrepareBehavior_Implementation(InPawn);
 	Pig = Cast<ALomPigCharacter>(InPawn);
 	if (!Pig || !HasAuthority()) return;
 	Phase = ELomPigPhase::Idle;
+	bSevereThreat = false;
 	Stimuli = {};
-	bRetreat = bInsideClose = false;
-	LastContactAt = LastNoise = -100.;
-	ResumeAt = Until = StepAt = 0.;
+	LastProximity = LastDanger = LastContactAt = LastNoise = -100.;
+	ResumeAt = 0.;
 	ULomAIHabitatLibrary::ConfigureHabitat(Pig, nullptr, Pig->HomeRadius, Pig->WalkSpeed, false);
 	Pig->GetCharacterMovement()->MaxWalkSpeed = Pig->WalkSpeed;
-	InitializeSenses(Pig);
-	if (!ensure(BehaviorTreeAsset)) return;
-	Tree = NewObject<UStateTreeAIComponent>(this);
-	Tree->SetStateTree(BehaviorTreeAsset);
-	Tree->RegisterComponent();
-	if (!Tree->IsRunning()) Tree->StartLogic();
-	GetWorldTimerManager().SetTimer(CheckTimer, this, &ALomPigAIController::CheckSurroundings, 0.2f, true);
+	InitializeSenses();
 }
 
 void ALomPigAIController::OnUnPossess()
 {
-	GetWorldTimerManager().ClearTimer(CheckTimer);
-	if (Tree)
-	{
-		Tree->StopLogic(TEXT("Unpossessed"));
-		Tree->DestroyComponent();
-		Tree = nullptr;
-	}
 	ResetPigAggro();
+	Super::OnUnPossess();
 	Predators.Reset();
+	NearbyThreat.Reset();
 	LastContact.Reset();
 	LastEmitter.Reset();
 	Pig = nullptr;
-	Super::OnUnPossess();
 }
 
-void ALomPigAIController::Signal(FName Tag)
+void ALomPigAIController::OnControlChanged(bool bNowBlocked)
 {
-	if (Tree && Tree->IsRunning()) Tree->SendStateTreeEvent(FStateTreeEvent(FGameplayTag::RequestGameplayTag(Tag)));
+	if (bNowBlocked) bSevereThreat = Phase == ELomPigPhase::Escape;
 }
 
-void ALomPigAIController::Change(ELomPigPhase Next, FVector Location)
+void ALomPigAIController::RecordDanger(FVector Location)
 {
 	if (!Pig) return;
-	const double Now = GetWorld()->GetTimeSeconds();
-	Threat = Location;
-	if (Next == ELomPigPhase::Escape) ULomEscapeLibrary::SetEscapeThreat(this, Location);
-	const bool bChanged = Phase != Next;
-	const bool bWasFleeing = Phase == ELomPigPhase::Escape;
-	Phase = Next;
-	UCharacterMovementComponent* Move = Pig->GetCharacterMovement();
-	Move->MaxWalkSpeed = Next == ELomPigPhase::Escape ? Pig->RunSpeed : Next == ELomPigPhase::Agitated ? Pig->RunSpeed * 0.8f : Pig->WalkSpeed;
-	Move->bOrientRotationToMovement = Next != ELomPigPhase::Guard;
-	Move->bUseControllerDesiredRotation = Next == ELomPigPhase::Guard;
-	if (Next == ELomPigPhase::Guard) SetFocalPoint(Threat);
-	else ClearFocus(EAIFocusPriority::Gameplay);
-	if (bWasFleeing && bChanged) ResetPigAggro();
-	if (bChanged)
-	{
-		bRetreat = bInsideClose = false;
-		Stimuli.Sounds.Reset();
-	}
-	switch (Next)
-	{
-	case ELomPigPhase::Idle:
-		ResumeAt = Now + ReturnDelay;
-		Stimuli = {};
-		if (bChanged) Signal(TEXT("Jelly.AI.Pig.Idle"));
-		break;
-	case ELomPigPhase::Guard:
-		Until = Now + GuardSeconds;
-		if (bChanged) Signal(TEXT("Jelly.AI.Pig.Guard"));
-		break;
-	case ELomPigPhase::Agitated:
-		Until = Now + AgitatedSeconds;
-		if (bChanged) Signal(TEXT("Jelly.AI.Pig.Agitated"));
-		break;
-	case ELomPigPhase::Escape:
-		Until = Now + EscapeSeconds;
-		if (bChanged) Signal(TEXT("Jelly.AI.Pig.Escape"));
-		break;
-	}
+	StepSource = Location;
+	bSevereThreat = true;
+	ULomEscapeLibrary::SetEscapeThreat(this, Location);
+	LastDanger = GetWorld()->GetTimeSeconds();
+	if (Phase != ELomPigPhase::Escape) NotifyBehavior(TEXT("Jelly.AI.Pig.Danger"));
+}
+
+void ALomPigAIController::RecordProximity(FVector Location)
+{
+	if (!Pig || IsAIBlocked()) return;
+	StepSource = Location;
+	LastProximity = GetWorld()->GetTimeSeconds();
+	if (Phase != ELomPigPhase::Guard) NotifyBehavior(TEXT("Jelly.AI.Pig.ThreatNearby"));
 }
 
 bool ALomPigAIController::IsPredator(const AActor* Source) const
 {
 	if (!IsValid(Source)) return false;
-	if (PredatorTags.ContainsByPredicate([Source](FName Tag){return Source->ActorHasTag(Tag);})) return true;
-	const FString Name = Source->GetClass()->GetName();
-	return Name.StartsWith(TEXT("BP_J_Dog_")) || Name.StartsWith(TEXT("BP_J_Cat_"));
+	return ULomAIIdentity::IsFarmPredator(Source) ||
+		PredatorTags.ContainsByPredicate([Source](FName Tag){return Source->ActorHasTag(Tag);});
 }
 
 void ALomPigAIController::FilteredSight(AActor* Source, bool bVisible)
@@ -142,7 +100,7 @@ void ALomPigAIController::FilteredSight(AActor* Source, bool bVisible)
 	if (bVisible)
 	{
 		Predators.Add(Source);
-		Change(ELomPigPhase::Escape, Source->GetActorLocation());
+		RecordDanger(Source->GetActorLocation());
 	}
 	else Predators.Remove(Source);
 }
@@ -155,14 +113,19 @@ void ALomPigAIController::DirectStimulus(AActor* Source, FVector Location)
 	LastContact = Source;
 	LastContactAt = Now;
 	if (bContact) return;
-	const bool bEscape = Stimuli.Hit(Now, AgitatedSeconds, ImpactsToFlee) || IsPredator(Source) || Phase == ELomPigPhase::Escape;
-	Change(bEscape ? ELomPigPhase::Escape : ELomPigPhase::Agitated, Location);
+	if (Stimuli.Hit(Now, AgitatedSeconds, ImpactsToFlee) || IsPredator(Source) || Phase == ELomPigPhase::Escape)
+	{
+		RecordDanger(Location);
+		return;
+	}
+	StepSource = Location;
+	if (Phase != ELomPigPhase::Agitated) NotifyBehavior(TEXT("Jelly.AI.Pig.DirectImpact"));
 }
 
 void ALomPigAIController::NearbyStimulus(FVector Location)
 {
-	if (Pig && (Phase == ELomPigPhase::Idle || Phase == ELomPigPhase::Guard))
-		Change(ELomPigPhase::Guard, Location);
+	if (Pig && !NearbyThreat.IsValid() && (Phase == ELomPigPhase::Idle || Phase == ELomPigPhase::Guard))
+		RecordProximity(Location);
 }
 
 void ALomPigAIController::FilteredNoise(AActor* Source, FVector Location)
@@ -173,38 +136,38 @@ void ALomPigAIController::FilteredNoise(AActor* Source, FVector Location)
 	LastEmitter = Source;
 	LastNoise = Now;
 	LastSound = Location;
-	if (Phase == ELomPigPhase::Guard || (Phase == ELomPigPhase::Idle && Stimuli.Hear(Now, SoundWindow)))
+	bool bIgnoreSnort = false;
+	if (const auto* Emitter = Cast<ALomPigCharacter>(Source))
+	{
+		const auto Voice = Emitter->Voice->GetActiveVoice();
+		bIgnoreSnort = Voice != FGameplayTag::RequestGameplayTag(TEXT("Jelly.AI.Voice.Agitated")) &&
+			Voice != FGameplayTag::RequestGameplayTag(TEXT("Jelly.AI.Voice.Escape"));
+	}
+	if (Stimuli.ReactToNoise(Now, SoundWindow, Phase, bIgnoreSnort, NearbyThreat.IsValid()))
 		NearbyStimulus(Location);
 }
 
 void ALomPigAIController::AggroReached(AActor* Source, FVector Location)
 {
 	if (Pig && Source != Pig && Phase != ELomPigPhase::Escape)
-		Change(ELomPigPhase::Escape, Location);
+		RecordDanger(Location);
 }
 
-bool ALomPigAIController::NeedsReturn() const
+float ALomPigAIController::GetGuardRadius() const
 {
-	return Pig && !ULomAIHabitatLibrary::IsInHabitat(Pig);
+	return Pig ? Pig->GuardZone->GetScaledSphereRadius() : 0.f;
 }
 
-void ALomPigAIController::FinishRetreat()
+AActor* ALomPigAIController::ObserveThreat()
 {
-	bRetreat = false;
-}
-
-void ALomPigAIController::CheckSurroundings()
-{
-	if (!Pig || !Tree || !Tree->IsRunning()) return;
-	const double Now = GetWorld()->GetTimeSeconds();
+	NearbyThreat.Reset();
+	if (!Pig || IsAIBlocked()) return nullptr;
 	for (auto It = Predators.CreateIterator(); It; ++It)
 	{
 		if (!It->IsValid()) { It.RemoveCurrent(); continue; }
 		const FVector Point = It->Get()->GetActorLocation();
 		if (FVector::DistSquared(Point, Pig->GetActorLocation()) > FMath::Square(750.)) { It.RemoveCurrent(); continue; }
-		if (Phase != ELomPigPhase::Escape || Now >= Until) Change(ELomPigPhase::Escape, Point);
-		else ULomEscapeLibrary::SetEscapeThreat(this, Point);
-		return;
+		return It->Get();
 	}
 	TArray<AActor*> Nearby;
 	Pig->GuardZone->GetOverlappingActors(Nearby, APawn::StaticClass());
@@ -215,47 +178,14 @@ void ALomPigAIController::CheckSurroundings()
 		if (!IsValid(Actor) || Actor == Pig) continue;
 		const double D = FVector::Dist2D(Pig->GetActorLocation(), Actor->GetActorLocation());
 		if (D > Pig->GuardZone->GetScaledSphereRadius()) continue;
-		if (IsPredator(Actor))
-		{
-			if (Phase != ELomPigPhase::Escape || Now >= Until) Change(ELomPigPhase::Escape, Actor->GetActorLocation());
-			else ULomEscapeLibrary::SetEscapeThreat(this, Actor->GetActorLocation());
-			return;
-		}
-		if (D <= Distance && (CastChecked<APawn>(Actor)->IsPlayerControlled() ||
+		if (IsPredator(Actor)) return Actor;
+		if (D <= Distance && (ULomAIIdentity::IsGuardThreat(Actor) ||
 			HostileTags.ContainsByPredicate([Actor](FName Tag){return Actor->ActorHasTag(Tag); })))
 		{
 			Distance = D;
 			Nearest = Actor;
 		}
 	}
-	if (Phase == ELomPigPhase::Escape || Phase == ELomPigPhase::Agitated)
-	{
-		if (Phase == ELomPigPhase::Escape && Nearest) ULomEscapeLibrary::SetEscapeThreat(this, Nearest->GetActorLocation());
-		if (Phase == ELomPigPhase::Agitated && Nearest) UpdatePigAggro(Nearest, 0.2f);
-		if (Now < Until) return;
-		Change(Nearest ? ELomPigPhase::Guard : ELomPigPhase::Idle, Nearest ? Nearest->GetActorLocation() : Threat);
-		return;
-	}
-	if (Nearest)
-	{
-		Change(ELomPigPhase::Guard, Nearest->GetActorLocation());
-		UpdatePigAggro(Nearest, 0.2f);
-		if (Phase != ELomPigPhase::Guard) return;
-		if (Distance > CloseDistance + 30.) bInsideClose = false;
-		if (!bInsideClose && Distance < CloseDistance && Now > StepAt)
-		{
-			bInsideClose = bRetreat = true;
-			StepAt = Now + 1.;
-			Signal(TEXT("Jelly.AI.Pig.BackAway"));
-		}
-	}
-	else
-	{
-		bInsideClose = false;
-		if (Phase == ELomPigPhase::Guard && Now >= Until)
-		{
-			ResetPigAggro();
-			Change(ELomPigPhase::Idle, Threat);
-		}
-	}
+	NearbyThreat = Nearest;
+	return Nearest;
 }

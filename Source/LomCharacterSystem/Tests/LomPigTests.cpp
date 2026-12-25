@@ -24,6 +24,26 @@ bool FLomPigStimulusTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLomPigGuardNoiseTest, "Lom.AI.Pig.GuardNoise", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLomPigGuardNoiseTest::RunTest(const FString& Parameters)
+{
+	using Phase = ELomPigPhase;
+	FLomPigStimuli S;
+	for (int32 I = 0; I < 8; ++I)
+	{
+		TestFalse(TEXT("Snorts cannot start Guard"), S.ReactToNoise(I * .4, 4.f, Phase::Idle, true, false));
+		TestFalse(TEXT("Snorts cannot turn or prolong Guard"), S.ReactToNoise(I * .4, 4.f, Phase::Guard, true, false));
+	}
+	TestTrue(TEXT("Snorts leave no queued sounds"), S.Sounds.IsEmpty());
+	TestFalse(TEXT("First squeal"), S.ReactToNoise(4., 4.f, Phase::Idle, false, false));
+	TestFalse(TEXT("Second squeal"), S.ReactToNoise(5., 4.f, Phase::Idle, false, false));
+	TestTrue(TEXT("Repeated squeals trigger Guard"), S.ReactToNoise(6., 4.f, Phase::Idle, false, false));
+	TestFalse(TEXT("Player outranks squeal"), S.ReactToNoise(7., 4.f, Phase::Guard, false, true));
+	TestFalse(TEXT("Player outranks other noise"), S.ReactToNoise(8., 4.f, Phase::Guard, false, true));
+	TestTrue(TEXT("Ordinary sound after player leaves"), S.ReactToNoise(9., 4.f, Phase::Guard, false, false));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLomPigAssetsTest, "Lom.AI.Pig.Configuration", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLomPigAssetsTest::RunTest(const FString& Parameters)
 {
@@ -35,7 +55,8 @@ bool FLomPigAssetsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Pig anim instance"), Mesh->GetAnimClass() && Mesh->GetAnimClass()->IsChildOf(ULomActivityAnimInstance::StaticClass()));
 	auto* AI = Pig->AIControllerClass ? Cast<ALomPigAIController>(Pig->AIControllerClass->GetDefaultObject()) : nullptr;
 	if (!TestNotNull(TEXT("Controller"), AI)) return false;
-	TestTrue(TEXT("Compiled StateTree"), AI->BehaviorTreeAsset && AI->BehaviorTreeAsset->IsReadyToRun());
+	const auto* Tree = LoadObject<UStateTree>(nullptr, TEXT("/Game/Jelly/AI/Enemies/Pig/StateTree/ST_Pig.ST_Pig"));
+	TestTrue(TEXT("Compiled StateTree"), Tree && Tree->IsReadyToRun());
 	for (const TCHAR* Phase : {TEXT("Idle"), TEXT("Guard"), TEXT("Agitated"), TEXT("Escape")})
 	{
 		const auto* Cue = Pig->Voice->FindCue(FGameplayTag::RequestGameplayTag(FName(FString(TEXT("Jelly.AI.Voice.")) + Phase)));

@@ -2,21 +2,11 @@
 
 #include "CoreMinimal.h"
 #include "AITypes.h"
-#include "Components/ActorComponent.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "StateTreeTaskBase.h"
 #include "LomStateTreeTask_Escape.generated.h"
 
 class AAIController;
-
-/** Last known threat for the current escape, supplied by a sibling BP task on the server. */
-UCLASS(Transient)
-class LOMCHARACTERSYSTEM_API ULomEscapeSourceComponent : public UActorComponent
-{
-	GENERATED_BODY()
-public:
-	TOptional<FVector> Threat;
-};
 
 UCLASS()
 class LOMCHARACTERSYSTEM_API ULomEscapeLibrary : public UBlueprintFunctionLibrary

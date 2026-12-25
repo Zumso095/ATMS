@@ -3,7 +3,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "GameplayTagContainer.h"
-#include "SmartObjectDefinition.h"
+#include "SmartObjectTypes.h"
 #include "LomIdleActivity.generated.h"
 
 class UAnimSequence;
@@ -73,16 +73,7 @@ struct LOMCHARACTERSYSTEM_API FLomActivityPlayback
 	FTransform WarpTransform = FTransform::Identity;
 };
 
-/** Load legacy definitions during migration. New slots use GameplayInteractions. */
-UCLASS(HideDropdown, BlueprintType, EditInlineNew, DefaultToInstanced, meta=(DisplayName="Legacy Idle Activity"))
-class LOMCHARACTERSYSTEM_API ULomIdleBehaviorDefinition : public USmartObjectBehaviorDefinition
-{
-	GENERATED_BODY()
-public:
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Idle", meta=(Categories="Jelly.AI.Idle"))
-	FGameplayTag Activity;
-};
-
+/** A local activity. Smart Object slots supply their own Gameplay Interaction. */
 USTRUCT(BlueprintType)
 struct LOMCHARACTERSYSTEM_API FLomIdleOption
 {
@@ -111,9 +102,6 @@ struct LOMCHARACTERSYSTEM_API FLomIdleOption
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Idle", meta=(ClampMin="0", Units="s"))
 	float Cooldown = 6.f;
-
-	UPROPERTY()
-	bool bUseSmartObject_DEPRECATED = false;
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FLomIdleActivityChanged, FGameplayTag, Previous, FGameplayTag, Current);

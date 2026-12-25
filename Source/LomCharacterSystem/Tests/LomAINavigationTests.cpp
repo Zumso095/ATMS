@@ -3,6 +3,8 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "AI/StateTree/LomStateTreeTask_Escape.h"
 #include "AI/StateTree/LomStateTreeTask_ReturnToHabitat.h"
+#include "AI/StateTree/LomStateTreeTask_Wander.h"
+#include "Navigation/PathFollowingComponent.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLomReturnRouteTest, "Lom.AI.Navigation.ReturnRoute",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -41,4 +43,42 @@ bool FLomEscapeRouteTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Escape direct contact"), FData::ScoreRoute(Straight, Start, Clear) > 0.);
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLomMoveResultTest, "Lom.AI.Navigation.MoveResult",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLomMoveResultTest::RunTest(const FString& Parameters)
+{
+	auto* Path = NewObject<UPathFollowingComponent>();
+	for (const auto Code : {EPathFollowingResult::Success, EPathFollowingResult::Aborted, EPathFollowingResult::Blocked, EPathFollowingResult::OffPath})
+	{
+		FLomAnimalMoveRequest Move;
+		Move.Track(*Path, FAIRequestID(42), 1.f);
+		// The single-argument constructor accepts flags, not an EPathFollowingResult code.
+		Path->OnRequestFinished.Broadcast(FAIRequestID(43), FPathFollowingResult(EPathFollowingResult::Success, 0));
+		TestFalse(TEXT("Another request cannot complete this move"), Move.Completion->IsSet());
+		const FPathFollowingResult Result(Code, 0);
+		Path->OnRequestFinished.Broadcast(FAIRequestID(42), Result);
+		TestTrue(FString::Printf(TEXT("Move completion for %s"), *Result.ToString()), Move.Completion->IsSet() &&
+			Move.Completion->GetValue() == (Code == EPathFollowingResult::Success));
+		Path->OnRequestFinished.Remove(Move.FinishedHandle);
+	}
+	return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLomReturnBudgetTest, "Lom.AI.Navigation.ReturnBudget",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLomReturnBudgetTest::RunTest(const FString& Parameters)
+{
+	FLomReturnToHabitatInstanceData Data;
+	Data.Failures = Data.MaxFailures - 1;
+	TestFalse(TEXT("Last attempt is available"), Data.Exhausted());
+	++Data.Failures;
+	TestTrue(TEXT("Unreachable home yields to rest"), Data.Exhausted());
+	Data.Failures = 0;
+	Data.Elapsed = Data.MaxReturnSeconds;
+	TestTrue(TEXT("Partial progress cannot extend the overall deadline"), Data.Exhausted());
+	return true;
+}
+
 #endif

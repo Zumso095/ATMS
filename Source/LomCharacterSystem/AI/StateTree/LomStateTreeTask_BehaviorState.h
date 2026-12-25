@@ -6,7 +6,7 @@
 #include "LomStateTreeTask_BehaviorState.generated.h"
 
 class AAIController;
-class ULomAIBehaviorStateComponent;
+class ALomAICharacter;
 
 USTRUCT()
 struct LOMCHARACTERSYSTEM_API FLomStateTreeBehaviorStateData
@@ -20,7 +20,7 @@ struct LOMCHARACTERSYSTEM_API FLomStateTreeBehaviorStateData
 	FGameplayTag State;
 
 	UPROPERTY(Transient)
-	TWeakObjectPtr<ULomAIBehaviorStateComponent> Component;
+	TWeakObjectPtr<ALomAICharacter> Character;
 
 	uint32 Token = 0;
 };

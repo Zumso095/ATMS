@@ -34,6 +34,18 @@ struct LOMCHARACTERSYSTEM_API FLomReturnToHabitatInstanceData
 	UPROPERTY(EditAnywhere, Category="Parameter", meta=(ClampMin="0", Units="s"))
 	float PauseMax = 0.7f;
 
+	UPROPERTY(EditAnywhere, Category="Parameter", meta=(ClampMin="1"))
+	int32 MaxFailures = 4;
+
+	UPROPERTY(EditAnywhere, Category="Parameter", meta=(ClampMin="1", Units="s"))
+	float RetryPause = 8.f;
+
+	UPROPERTY(EditAnywhere, Category="Parameter", meta=(ClampMin="1", Units="s"))
+	float MaxReturnSeconds = 60.f;
+
+	float Elapsed = 0.f;
+	bool Exhausted() const { return Failures >= FMath::Max(1, MaxFailures) || Elapsed >= FMath::Max(1.f, MaxReturnSeconds); }
+
 	UPROPERTY(Transient)
 	TWeakObjectPtr<APawn> Pawn;
 

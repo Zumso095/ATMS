@@ -1,6 +1,7 @@
 #include "AI/LomAISpawner.h"
 
 #include "AI/LomAIHabitat.h"
+#include "AI/LomAICharacter.h"
 #include "Components/ArrowComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -286,8 +287,15 @@ float ALomAISpawner::GetSpawnHalfHeight(const APawn& Defaults)
 
 APawn* ALomAISpawner::BeginSpawnAt(const FTransform& Transform)
 {
-	return GetWorld()->SpawnActorDeferred<APawn>(NPCClass, Transform, this, nullptr,
+	APawn* Pawn = GetWorld()->SpawnActorDeferred<APawn>(NPCClass, Transform, this, nullptr,
 		ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding);
+	// FinishSpawning may possess immediately, including on a replacement spawn.
+	if (IsValid(Pawn) && (IsValid(Habitat) || !GroupId.IsNone()))
+	{
+		ULomAIHabitatLibrary::ConfigureHabitat(Pawn, Habitat, 650.f, 0.f, bEnableLogging);
+		if (auto* Animal = Cast<ALomAICharacter>(Pawn)) Animal->HabitatData.GroupId = GroupId;
+	}
+	return Pawn;
 }
 
 APawn* ALomAISpawner::TrySpawn(bool bReplacement)
@@ -357,11 +365,6 @@ APawn* ALomAISpawner::TrySpawn(bool bReplacement)
 		{
 			++Rejected;
 			continue;
-		}
-		// Possession may run inside FinishSpawning. Give the pawn its home first.
-		if (IsValid(Habitat))
-		{
-			ULomAIHabitatLibrary::ConfigureHabitat(Pawn, Habitat, 650.f, 0.f, bEnableLogging);
 		}
 		Pawn->FinishSpawning(Transform);
 		if (!IsValid(Pawn))

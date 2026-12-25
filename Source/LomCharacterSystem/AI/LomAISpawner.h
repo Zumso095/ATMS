@@ -30,6 +30,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Population")
 	TSubclassOf<APawn> NPCClass;
 
+	/** Spawners with the same ID share a group. None keeps the NPC's default group. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Population", meta=(DisplayName="Group ID"))
+	FName GroupId = NAME_None;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Population", meta=(ClampMin="0", ClampMax="512"))
 	int32 MinCount = 1;
 

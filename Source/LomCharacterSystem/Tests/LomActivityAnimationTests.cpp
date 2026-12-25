@@ -116,9 +116,19 @@ bool FLomActivityAnimationTest::RunTest(const FString& Parameters)
 	Direct.Montage = UAnimMontage::CreateSlotAnimationAsDynamicMontage(RootClip, TEXT("DefaultSlot"));
 	const FName TargetName(TEXT("InteractionSlot"));
 	Player->InteractionTarget = FTransform(FRotator(0., 45., 0.), FVector(30., 20., 0.));
+	const uint32 MissingWarp = Player->ShowActivity(Peck->Activity, MakeArrayView(&Direct, 1), ELomActivityEnd::Duration, TargetName);
+	TestTrue(TEXT("Missing warp configuration fails the action"), Player->Poll(MissingWarp, 1.f) == ELomActivityResult::Failed);
+	TestNull(TEXT("No implicit component creation"), User->FindComponentByClass<UMotionWarpingComponent>());
+	TestNull(TEXT("No unwarped montage"), Anim->GetCurrentActiveMontage());
+	Player->StopActivity(MissingWarp);
+
+	// Supply the same component that a root-motion user would configure in its Blueprint.
+	auto* ConfiguredWarping = NewObject<UMotionWarpingComponent>(User);
+	ConfiguredWarping->RegisterComponent();
 	const uint32 WarpToken = Player->ShowActivity(Peck->Activity, MakeArrayView(&Direct, 1), ELomActivityEnd::Duration, TargetName);
 	TestTrue(TEXT("Direct montage selected"), Anim->GetCurrentActiveMontage() == Direct.Montage);
 	auto* Warping = User->FindComponentByClass<UMotionWarpingComponent>();
+	TestTrue(TEXT("Uses configured component"), Warping == ConfiguredWarping);
 	if (TestNotNull(TEXT("Warp component"), Warping))
 	{
 		const auto* Target = Warping->FindWarpTarget(TargetName);

@@ -4,6 +4,8 @@
 
 #include "AI/LomAIHabitat.h"
 #include "AI/LomAISpawner.h"
+#include "AI/LomDogCharacter.h"
+#include "AI/LomDogAIController.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/Engine.h"
@@ -82,10 +84,6 @@ bool FLomAISpawnerTest::RunTest(const FString& Parameters)
 	}
 	First->DispatchBeginPlay();
 	Second->DispatchBeginPlay();
-	ULomAIHabitatLibrary::ConfigureHabitat(First, Zone, 650.f, 0.f, false);
-	ULomAIHabitatLibrary::ConfigureHabitat(First, nullptr, 400.f, 100.f, true);
-	const auto* Data = First->FindComponentByClass<ULomAIHabitatComponent>();
-	TestTrue(TEXT("Possession keeps assigned habitat and sets species speed"), Data && Data->Zone.Get() == Zone && Data->WalkSpeed == 100.f);
 	Spawner->Track(First);
 	Spawner->Track(Second);
 	TestFalse(TEXT("Reject crowded placement"), Spawner->IsSpaced(First->GetActorLocation()));
@@ -130,13 +128,25 @@ bool FLomAISpawnerPlacementTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("Animal spawner"), Spawner)) return false;
 	Spawner->bSpawnOnBeginPlay = false;
 	const FVector Ground(0., 0., -0.5);
+	auto* Zone = World->SpawnActor<ALomAIHabitat>();
+	if (!TestNotNull(TEXT("Dog territory"), Zone)) return false;
+	Zone->SetActorLocationAndRotation(FVector(100.,200.,0.), FRotator(0.,90.,0.));
+	Zone->PatrolRoute.Add(FVector(150.,0.,0.));
+	TestTrue(TEXT("Rotated patrol point"), Zone->ToWorldPoint(Zone->PatrolRoute[0]).Equals(FVector(100.,350.,0.), .01));
+	TestEqual(TEXT("Zero radius preserves default"), Zone->ResolvePatrolRadius(3200.f), 3200.f);
+	Zone->PatrolRadius = 1700.f;
+	TestEqual(TEXT("Patrol override"), Zone->ResolvePatrolRadius(3200.f), 1700.f);
 	for (const TCHAR* Path : {
+		TEXT("/Game/Jelly/AI/Enemies/Dog/BP_J_Dog.BP_J_Dog_C"),
 		TEXT("/Game/Jelly/AI/Enemies/Pig/BP_J_Pig.BP_J_Pig_C"),
 		TEXT("/Game/Jelly/AI/Enemies/Chicken/BP_J_Chicken.BP_J_Chicken_C")})
 	{
 		auto* Class = LoadClass<ACharacter>(nullptr, Path);
 		if (!TestNotNull(Path, Class)) return false;
 		Spawner->NPCClass = Class;
+		const bool bDog = Class->IsChildOf(ALomDogCharacter::StaticClass());
+		Spawner->Habitat = bDog ? Zone : nullptr;
+		Spawner->GroupId = bDog ? FName(TEXT("Yard")) : NAME_None;
 		const auto* Defaults = Class->GetDefaultObject<ACharacter>();
 		const float Height = ALomAISpawner::GetSpawnHalfHeight(*Defaults);
 		const FTransform Pose(Ground + FVector::UpVector * (Height + 2.f));
@@ -144,14 +154,38 @@ bool FLomAISpawnerPlacementTest::RunTest(const FString& Parameters)
 		if (!TestNotNull(*FString::Printf(TEXT("Free floor: %s"), Path), Animal)) continue;
 		// Exercise construction and collision without starting a brain or gameplay listeners.
 		Animal->AutoPossessAI = EAutoPossessAI::Disabled;
+		if (bDog)
+		{
+			const auto* Data = FLomAIHabitatData::Find(Animal);
+			TestTrue(TEXT("Territory before construction"), Data && Data->Zone.Get() == Zone);
+			TestEqual(TEXT("Pack before possession"), ALomDogAIController::ResolvePack(*CastChecked<ALomDogCharacter>(Animal)), Spawner->GroupId);
+		}
 		Animal->FinishSpawning(Pose);
 		if (!TestTrue(TEXT("Survives construction"), IsValid(Animal))) continue;
+		if (bDog)
+		{
+			ULomAIHabitatLibrary::ConfigureHabitat(Animal, nullptr, 1100.f, 105.f, false);
+			const auto* Home = FLomAIHabitatData::Find(Animal);
+			TestTrue(TEXT("Reconfiguration keeps assigned habitat and sets species speed"),
+				Home && Home->Zone.Get() == Zone && Home->WalkSpeed == 105.f);
+			TestEqual(TEXT("Group survives home initialization"), ALomDogAIController::ResolvePack(*CastChecked<ALomDogCharacter>(Animal)), Spawner->GroupId);
+		}
 		const double Feet = Animal->GetActorLocation().Z - Animal->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 		TestTrue(TEXT("Feet just above the floor"), Feet > 0. && Feet <= 2.);
 		TestTrue(TEXT("Capsule blocks floor"), World->OverlapBlockingTestByProfile(
 			Ground, FQuat::Identity, TEXT("Pawn"), Animal->GetCapsuleComponent()->GetCollisionShape(),
 			FCollisionQueryParams(SCENE_QUERY_STAT(AnimalFloor), false, Animal)));
 		Animal->Destroy();
+		if (bDog)
+		{
+			Spawner->Habitat = nullptr;
+			auto* Replacement = Cast<ALomDogCharacter>(Spawner->BeginSpawnAt(Pose));
+			if (!TestNotNull(TEXT("Replacement without zone"), Replacement)) return false;
+			Replacement->AutoPossessAI = EAutoPossessAI::Disabled;
+			Replacement->FinishSpawning(Pose);
+			TestEqual(TEXT("Replacement retains group without habitat"), ALomDogAIController::ResolvePack(*Replacement), Spawner->GroupId);
+			Replacement->Destroy();
+		}
 	}
 	return true;
 }

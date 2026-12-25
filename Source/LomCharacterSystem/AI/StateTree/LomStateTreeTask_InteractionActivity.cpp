@@ -17,11 +17,7 @@ EStateTreeRunStatus FLomStateTreeTask_InteractionActivity::EnterState(
 		return EStateTreeRunStatus::Failed;
 	}
 	auto* Component = User->FindComponentByClass<ULomIdleActivityComponent>();
-	if (!Component)
-	{
-		Component = NewObject<ULomIdleActivityComponent>(User);
-		Component->RegisterComponent();
-	}
+	if (!Component) return EStateTreeRunStatus::Failed;
 	Data.Component = Component;
 	if (Data.Phase != ELomInteractionPhase::Perform)
 	{

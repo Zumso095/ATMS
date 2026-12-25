@@ -202,7 +202,7 @@ void FLomGameplayDebuggerCategory_AI::Gather(APlayerController& PC, AActor* Sele
 		Point(Origin + FVector(0, 0, Height + 20.), bSelected ? FColor::Yellow : FColor::White, Label);
 		if (bSelected) AddTextLine(Label);
 		if (bLog) UE_LOG(LogTemp, Display, TEXT("[Jelly AI] %s"), *Label.Replace(TEXT("\n"), TEXT(" | ")));
-		if (const auto* Home = Pawn.FindComponentByClass<ULomAIHabitatComponent>())
+		if (const auto* Home = FLomAIHabitatData::Find(&Pawn))
 		{
 			if (const ALomAIHabitat* Zone = Home->Zone.Get())
 			{

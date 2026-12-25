@@ -1,6 +1,6 @@
 #include "AI/StateTree/LomStateTreeTask_Escape.h"
 
-#include "AIController.h"
+#include "AI/LomAIController.h"
 #include "GameFramework/Pawn.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "NavigationPath.h"
@@ -11,13 +11,7 @@ void ULomEscapeLibrary::SetEscapeThreat(AAIController* Controller, FVector Threa
 {
 	APawn* Pawn = IsValid(Controller) ? Controller->GetPawn() : nullptr;
 	if (!IsValid(Pawn) || !Pawn->HasAuthority() || ThreatLocation.ContainsNaN()) return;
-	auto* Source = Pawn->FindComponentByClass<ULomEscapeSourceComponent>();
-	if (!Source)
-	{
-		Source = NewObject<ULomEscapeSourceComponent>(Pawn);
-		Source->RegisterComponent();
-	}
-	Source->Threat = ThreatLocation;
+	if (auto* AI = Cast<ALomAIController>(Controller)) AI->EscapeThreat = ThreatLocation;
 }
 
 double FLomEscapeInstanceData::ScoreRoute(TConstArrayView<FVector> Points, const FVector& Threat, const FVector& Blocked)
@@ -130,9 +124,9 @@ EStateTreeRunStatus FLomStateTreeTask_Escape::Tick(FStateTreeExecutionContext& C
 	FVector Threat = Data.ThreatLocation;
 	if (!Data.bUseBoundLocation)
 	{
-		const auto* Source = Pawn->FindComponentByClass<ULomEscapeSourceComponent>();
-		if (!Source || !Source->Threat.IsSet()) return EStateTreeRunStatus::Running;
-		Threat = Source->Threat.GetValue();
+		const auto* Controller = Cast<ALomAIController>(AI);
+		if (!Controller || !Controller->EscapeThreat.IsSet()) return EStateTreeRunStatus::Running;
+		Threat = Controller->EscapeThreat.GetValue();
 	}
 	UPathFollowingComponent* Path = AI->GetPathFollowingComponent();
 	const FVector Here = Pawn->GetNavAgentLocation();
@@ -204,7 +198,7 @@ void FLomStateTreeTask_Escape::ExitState(FStateTreeExecutionContext& Context, co
 	LomEscape::Cancel(Data);
 	if (!Data.bUseBoundLocation && Data.Pawn.IsValid())
 	{
-		if (auto* Source = Data.Pawn->FindComponentByClass<ULomEscapeSourceComponent>()) Source->Threat.Reset();
+		if (auto* AI = Cast<ALomAIController>(Data.AIController); AI && AI->GetPawn() == Data.Pawn.Get()) AI->EscapeThreat.Reset();
 	}
 	Data.Pawn.Reset();
 }

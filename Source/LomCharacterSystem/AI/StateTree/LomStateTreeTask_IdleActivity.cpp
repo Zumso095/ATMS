@@ -90,7 +90,7 @@ namespace LomIdle
 #if WITH_GAMEPLAY_DEBUGGER
 		Data.Activities->DebugRemaining = Data.Remaining;
 #endif
-		const auto* Home = Data.Pawn->FindComponentByClass<ULomAIHabitatComponent>();
+		const auto* Home = FLomAIHabitatData::Find(Data.Pawn.Get());
 		if (Home && Home->bTrace)
 		{
 			UE_LOG(LogTemp, Display, TEXT("[IdleAI] %s | %s %.2fs"), *Data.Pawn->GetName(), *Option.Activity.ToString(), Data.Remaining);
@@ -98,7 +98,7 @@ namespace LomIdle
 	}
 
 	static bool TryApproach(FData& Data, USmartObjectSubsystem& Objects, const TArray<FSmartObjectRequestResult>& Results,
-		const ULomAIHabitatComponent* Home, int32& PathBudget)
+		const FLomAIHabitatData* Home, int32& PathBudget)
 	{
 		AAIController& AI = *Data.AIController;
 		APawn& Pawn = *Data.Pawn.Get();
@@ -202,17 +202,13 @@ EStateTreeRunStatus FLomStateTreeTask_IdleActivity::EnterState(
 	{
 		return EStateTreeRunStatus::Failed;
 	}
-	const auto* Home = Pawn->FindComponentByClass<ULomAIHabitatComponent>();
+	const auto* Home = FLomAIHabitatData::Find(Pawn);
 	if (Home && !Home->Contains(Pawn->GetActorLocation()))
 	{
 		return EStateTreeRunStatus::Failed;
 	}
 	auto* Activities = Pawn->FindComponentByClass<ULomIdleActivityComponent>();
-	if (!Activities)
-	{
-		Activities = NewObject<ULomIdleActivityComponent>(Pawn);
-		Activities->RegisterComponent();
-	}
+	if (!Activities) return EStateTreeRunStatus::Failed;
 	Data.Activities = Activities;
 	Data.Pawn = Pawn;
 	Data.bApproaching = false;

@@ -1,7 +1,9 @@
 #include "AI/LomAIHabitat.h"
+#include "AI/LomAICharacter.h"
 
 #include "AIController.h"
 #include "Components/BoxComponent.h"
+#include "Components/SplineComponent.h"
 #include "GameFramework/Pawn.h"
 #include "NavigationPath.h"
 #include "NavigationSystem.h"
@@ -16,6 +18,47 @@ ALomAIHabitat::ALomAIHabitat()
 	Bounds->SetCanEverAffectNavigation(false);
 	Bounds->ShapeColor = FColor(45, 215, 145);
 	Bounds->SetHiddenInGame(true);
+}
+
+bool ALomAIHabitat::NextPatrolPoint(const FVector& Feet, FLomPatrolProgress& Progress, FVector& Goal) const
+{
+	auto* Path = IsValid(PatrolSpline) ? PatrolSpline->FindComponentByClass<USplineComponent>() : nullptr;
+	if (!IsValid(Path) || Path->GetNumberOfSplinePoints() < 2) return false;
+	const float Length = Path->GetSplineLength();
+	if (!FMath::IsFinite(Length) || Length < 100.f) return false;
+	if (Progress.Path.Get() != Path)
+	{
+		Progress.Path = Path;
+		Progress.Distance = Path->GetDistanceAlongSplineAtSplineInputKey(Path->FindInputKeyClosestToWorldLocation(Feet));
+		Progress.bForward = true;
+	}
+	else
+	{
+		const bool bLoop = Path->IsClosedLoop();
+		const float Step = FMath::Min(FMath::Max(PatrolStep, 100.f), bLoop ? Length / 3.f : Length);
+		if (bLoop)
+		{
+			Progress.Distance = FMath::Fmod(Progress.Distance + Step, Length);
+		}
+		else
+		{
+			if (Progress.Distance >= Length) Progress.bForward = false;
+			else if (Progress.Distance <= 0.f) Progress.bForward = true;
+			Progress.Distance = FMath::Clamp(Progress.Distance + (Progress.bForward ? Step : -Step), 0.f, Length);
+		}
+	}
+	Goal = Path->GetLocationAtDistanceAlongSpline(Progress.Distance, ESplineCoordinateSpace::World);
+	return !Goal.ContainsNaN();
+}
+
+FVector ALomAIHabitat::ToWorldPoint(const FVector& LocalPoint) const
+{
+	return Bounds->GetComponentTransform().TransformPosition(LocalPoint);
+}
+
+float ALomAIHabitat::ResolvePatrolRadius(float DefaultRadius) const
+{
+	return PatrolRadius > 0.f ? PatrolRadius : DefaultRadius;
 }
 
 bool ALomAIHabitat::Contains(const FVector& Point) const
@@ -37,7 +80,13 @@ FVector ALomAIHabitat::Sample(int32 Attempt, int32 FirstAnchor) const
 	return Transform.TransformPosition(Local);
 }
 
-bool ULomAIHabitatComponent::Contains(const FVector& Point) const
+const FLomAIHabitatData* FLomAIHabitatData::Find(const APawn* Pawn)
+{
+	const auto* Animal = IsValid(Pawn) ? Cast<ALomAICharacter>(Pawn) : nullptr;
+	return Animal && Animal->HabitatData.bConfigured ? &Animal->HabitatData : nullptr;
+}
+
+bool FLomAIHabitatData::Contains(const FVector& Point) const
 {
 	if (const ALomAIHabitat* Habitat = Zone.Get())
 	{
@@ -46,11 +95,11 @@ bool ULomAIHabitatComponent::Contains(const FVector& Point) const
 	return FVector::DistSquared(Point, SpawnPoint) <= FMath::Square(double(SpawnRadius));
 }
 
-bool ULomAIHabitatComponent::FindGoal(AAIController& AI, bool bWandering, FVector& OutGoal, bool bPreferAnchors) const
+bool FLomAIHabitatData::FindGoal(AAIController& AI, bool bWandering, FVector& OutGoal, bool bPreferAnchors) const
 {
 	const APawn* Pawn = AI.GetPawn();
 	UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(AI.GetWorld());
-	if (!Pawn || !Nav || Pawn != GetOwner())
+	if (!Pawn || !Nav || Find(Pawn) != this)
 	{
 		return false;
 	}
@@ -117,12 +166,13 @@ void ULomAIHabitatLibrary::ConfigureHabitat(APawn* Pawn, ALomAIHabitat* Habitat,
 	{
 		return;
 	}
-	ULomAIHabitatComponent* Data = Pawn->FindComponentByClass<ULomAIHabitatComponent>();
-	if (!Data)
+	auto* Animal = Cast<ALomAICharacter>(Pawn);
+	if (!Animal) return;
+	auto* Data = &Animal->HabitatData;
+	if (!Data->bConfigured)
 	{
-		Data = NewObject<ULomAIHabitatComponent>(Pawn);
 		Data->SpawnPoint = Pawn->GetActorLocation();
-		Data->RegisterComponent();
+		Data->bConfigured = true;
 	}
 	// Deferred spawning can assign the zone before possession. A pawn without an
 	// explicit override still supplies its own walk speed, fallback radius and debug flag.
@@ -137,7 +187,7 @@ void ULomAIHabitatLibrary::ConfigureHabitat(APawn* Pawn, ALomAIHabitat* Habitat,
 
 bool ULomAIHabitatLibrary::IsInHabitat(const APawn* Pawn)
 {
-	const auto* Data = IsValid(Pawn) ? Pawn->FindComponentByClass<ULomAIHabitatComponent>() : nullptr;
+	const auto* Data = FLomAIHabitatData::Find(Pawn);
 	return Data && Data->Contains(Pawn->GetActorLocation());
 }
 
@@ -145,6 +195,6 @@ bool ULomAIHabitatLibrary::FindHabitatWanderPoint(AAIController* Controller, FVe
 {
 	Point = FVector::ZeroVector;
 	const APawn* Pawn = IsValid(Controller) ? Controller->GetPawn() : nullptr;
-	const auto* Data = Pawn ? Pawn->FindComponentByClass<ULomAIHabitatComponent>() : nullptr;
+	const auto* Data = FLomAIHabitatData::Find(Pawn);
 	return Data && Pawn->HasAuthority() && Data->FindGoal(*Controller, true, Point);
 }

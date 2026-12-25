@@ -1,7 +1,7 @@
 #include "AI/StateTree/LomStateTreeTask_ReturnToHabitat.h"
 
 #include "AI/LomAIHabitat.h"
-#include "AIController.h"
+#include "AI/LomAIController.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Navigation/PathFollowingComponent.h"
@@ -44,13 +44,23 @@ namespace LomHabitat
 		Data.RequestId = FAIRequestID::InvalidRequest;
 	}
 
-	static EStateTreeRunStatus Retry(FData& Data, const ULomAIHabitatComponent& Home, const TCHAR* Reason)
+	static EStateTreeRunStatus Retry(FData& Data, const FLomAIHabitatData& Home, const TCHAR* Reason)
 	{
 		CancelOwnMove(Data);
 		Data.bHasDestination = false;
-		// Stagger retries across the flock. A blocked habitat must not cause a busy loop.
-		Data.Failures = FMath::Min(4, Data.Failures + 1);
-		Data.RetryIn = (Data.Failures < 4 ? 0.25f : 2.f) + FMath::FRandRange(0.f, 0.35f);
+		++Data.Failures;
+		if (Data.Exhausted())
+		{
+			// Exit to Rest; the next attempt is interruptible by the normal threat transitions.
+			if (auto* AI = Cast<ALomAIController>(Data.AIController))
+			{
+				const double Resume = AI->GetWorld()->GetTimeSeconds() + FMath::Max(1.f, Data.RetryPause);
+				AI->ResumeAt = FMath::Max<double>(AI->ResumeAt, Resume);
+			}
+			if (Home.bTrace) UE_LOG(LogTemp, Display, TEXT("[HabitatAI] %s waiting after %s"), *GetNameSafe(Data.Pawn.Get()), Reason);
+			return EStateTreeRunStatus::Failed;
+		}
+		Data.RetryIn = FMath::FRandRange(0.25f, 0.6f);
 		if (Home.bTrace)
 		{
 			UE_LOG(LogTemp, Display, TEXT("[HabitatAI] %s | %s, retry %.2fs"), *GetNameSafe(Data.Pawn.Get()), Reason, Data.RetryIn);
@@ -65,7 +75,7 @@ EStateTreeRunStatus FLomStateTreeTask_ReturnToHabitat::EnterState(
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
 	AAIController* AI = Data.AIController;
 	APawn* Pawn = IsValid(AI) ? AI->GetPawn() : nullptr;
-	const auto* Home = Pawn ? Pawn->FindComponentByClass<ULomAIHabitatComponent>() : nullptr;
+	const auto* Home = FLomAIHabitatData::Find(Pawn);
 	if (!Home || !Pawn->HasAuthority() || !AI->GetPathFollowingComponent())
 	{
 		return EStateTreeRunStatus::Failed;
@@ -75,6 +85,7 @@ EStateTreeRunStatus FLomStateTreeTask_ReturnToHabitat::EnterState(
 	Data.bIntermediate = false;
 	Data.RequestId = FAIRequestID::InvalidRequest;
 	Data.Failures = 0;
+	Data.Elapsed = 0.f;
 	Data.RetryIn = 0.f;
 	Data.StationaryTime = 0.f;
 	if (ACharacter* Character = Cast<ACharacter>(Pawn); Character && Home->WalkSpeed > 0.f)
@@ -97,7 +108,7 @@ EStateTreeRunStatus FLomStateTreeTask_ReturnToHabitat::Tick(FStateTreeExecutionC
 	{
 		return EStateTreeRunStatus::Failed;
 	}
-	const auto* Home = Pawn->FindComponentByClass<ULomAIHabitatComponent>();
+	const auto* Home = FLomAIHabitatData::Find(Pawn);
 	UPathFollowingComponent* Path = AI->GetPathFollowingComponent();
 	if (!Home || !Path)
 	{
@@ -113,6 +124,8 @@ EStateTreeRunStatus FLomStateTreeTask_ReturnToHabitat::Tick(FStateTreeExecutionC
 		}
 		return EStateTreeRunStatus::Succeeded;
 	}
+	Data.Elapsed += DeltaTime;
+	if (Data.Exhausted()) return LomHabitat::Retry(Data, *Home, TEXT("Return timed out"));
 	if (Data.RequestId.IsValid())
 	{
 		if (Path->GetCurrentRequestId() != Data.RequestId || Path->GetStatus() == EPathFollowingStatus::Idle)
@@ -133,7 +146,6 @@ EStateTreeRunStatus FLomStateTreeTask_ReturnToHabitat::Tick(FStateTreeExecutionC
 		{
 			Data.LastLocation = Here;
 			Data.StationaryTime = 0.f;
-			Data.Failures = 0;
 		}
 		if (Data.StationaryTime >= Data.StuckSeconds)
 		{

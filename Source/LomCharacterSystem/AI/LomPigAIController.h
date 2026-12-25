@@ -1,11 +1,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "AIController.h"
+#include "AI/LomAIController.h"
 #include "LomPigAIController.generated.h"
 
-class UStateTreeAIComponent;
-class UStateTree;
 class ALomPigCharacter;
 
 UENUM(BlueprintType)
@@ -17,20 +15,19 @@ struct FLomPigStimuli
 	double LastImpact = -100.;
 	int32 Impacts = 0;
 	bool Hear(double Now, float Window);
+	bool ReactToNoise(double Now, float Window, ELomPigPhase Listener, bool bIgnoreSnort, bool bNearbyThreat);
 	bool Hit(double Now, float Window, int32 Limit);
 };
 
 UCLASS()
-class LOMCHARACTERSYSTEM_API ALomPigAIController : public AAIController
+class LOMCHARACTERSYSTEM_API ALomPigAIController : public ALomAIController
 {
 	GENERATED_BODY()
 public:
 	ALomPigAIController();
-	virtual void OnPossess(APawn* InPawn) override;
+	virtual void PrepareBehavior_Implementation(APawn* InPawn) override;
 	virtual void OnUnPossess() override;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Pig")
-	TObjectPtr<UStateTree> BehaviorTreeAsset;
 
 	UPROPERTY(EditDefaultsOnly, Category="Pig|Reactions", meta=(ClampMin="0.2"))
 	float GuardSeconds = 4.f;
@@ -64,36 +61,37 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Pig")
 	void AggroReached(AActor* Source, FVector Location);
 	UFUNCTION(BlueprintImplementableEvent, Category="Pig")
-	void InitializeSenses(ALomPigCharacter* Animal);
+	void InitializeSenses();
 	UFUNCTION(BlueprintImplementableEvent, Category="Pig")
-	void UpdatePigAggro(AActor* Target, float Elapsed);
+	void UpdatePigAggro(AActor* Target);
 	UFUNCTION(BlueprintImplementableEvent, Category="Pig")
 	void ResetPigAggro();
 
-	FVector Threat = FVector::ZeroVector;
-	double ResumeAt = 0.;
-	bool bRetreat = false;
-	bool NeedsReturn() const;
-	void FinishRetreat();
+	virtual float GetGuardRadius() const override;
+	AActor* ObserveThreat();
+	friend struct FLomStateTreeTask_PigPhase;
+	friend struct FLomStateTreeTask_PigIdle;
+	friend struct FLomStateTreeTask_PigGuard;
+	friend struct FLomStateTreeTask_PigAgitated;
+	friend struct FLomStateTreeTask_PigEscape;
+	bool HasSevereThreat() const { return bSevereThreat; }
 
 private:
-	UPROPERTY(Transient)
-	TObjectPtr<UStateTreeAIComponent> Tree;
+	virtual void OnControlChanged(bool bNowBlocked) override;
 	UPROPERTY(Transient)
 	TObjectPtr<ALomPigCharacter> Pig;
-	FTimerHandle CheckTimer;
 	FLomPigStimuli Stimuli;
 	TSet<TWeakObjectPtr<AActor>> Predators;
 	TWeakObjectPtr<AActor> LastContact;
 	double LastContactAt = -100.;
-	double Until = 0.;
-	double StepAt = 0.;
+	double LastProximity = -100.;
+	double LastDanger = -100.;
 	double LastNoise = -100.;
 	FVector LastSound = FVector::ZeroVector;
 	TWeakObjectPtr<AActor> LastEmitter;
-	bool bInsideClose = false;
+	TWeakObjectPtr<AActor> NearbyThreat;
 	bool IsPredator(const AActor* Source) const;
-	void Change(ELomPigPhase Next, FVector Location);
-	void Signal(FName Tag);
-	void CheckSurroundings();
+	bool bSevereThreat = false;
+	void RecordDanger(FVector Location);
+	void RecordProximity(FVector Location);
 };

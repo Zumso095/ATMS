@@ -1,29 +1,16 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "GameFramework/Character.h"
+#include "AI/LomAICharacter.h"
 #include "LomCowCharacter.generated.h"
 
-class ULomAIVoiceComponent;
-class ULomIdleActivityComponent;
-class ULomAIBehaviorStateComponent;
 
 UCLASS()
-class LOMCHARACTERSYSTEM_API ALomCowCharacter : public ACharacter
+class LOMCHARACTERSYSTEM_API ALomCowCharacter : public ALomAICharacter
 {
 	GENERATED_BODY()
 public:
 	ALomCowCharacter();
-	virtual void BeginPlay() override;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI")
-	TObjectPtr<ULomAIVoiceComponent> Voice;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI")
-	TObjectPtr<ULomIdleActivityComponent> Activities;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI")
-	TObjectPtr<ULomAIBehaviorStateComponent> Behavior;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cow", meta=(ClampMin="1"))
 	float WalkSpeed = 85.f;
@@ -43,9 +30,6 @@ public:
 	bool HasPlayerContact() const;
 
 private:
-	UFUNCTION()
-	void VoicePulse();
-
-	UFUNCTION()
-	void Contact(UPrimitiveComponent* Body, AActor* Other, UPrimitiveComponent* OtherBody, FVector Impulse, const FHitResult& Hit);
+	virtual void VoicePulse() override;
+	virtual void Contact(UPrimitiveComponent* Body, AActor* Other, UPrimitiveComponent* OtherBody, FVector Impulse, const FHitResult& Hit) override;
 };

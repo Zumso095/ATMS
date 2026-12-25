@@ -1,35 +1,17 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "AIController.h"
+#include "AI/LomAIController.h"
 #include "LomCowAIController.generated.h"
 
-class ALomCowCharacter;
-class UStateTreeAIComponent;
-class UStateTree;
-class ULomAnimalMovementContext;
-
-struct FLomCowReaction
-{
-	bool bAgitated = false;
-	double CalmAt = 0.;
-
-	bool Stimulate(double Now, float Duration);
-	bool TryCalm(double Now, bool bTouching);
-};
 
 UCLASS()
-class LOMCHARACTERSYSTEM_API ALomCowAIController : public AAIController
+class LOMCHARACTERSYSTEM_API ALomCowAIController : public ALomAIController
 {
 	GENERATED_BODY()
 public:
 	ALomCowAIController();
-	virtual void OnPossess(APawn* InPawn) override;
-	virtual void OnUnPossess() override;
-	virtual FPathFollowingRequestResult MoveTo(const FAIMoveRequest& Request, FNavPathSharedPtr* OutPath = nullptr) override;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cow")
-	TObjectPtr<UStateTree> CowTree;
+	virtual void PrepareBehavior_Implementation(APawn* InPawn) override;
 
 	UPROPERTY(EditDefaultsOnly, Category="Cow", meta=(ClampMin="0.1", Units="s"))
 	float CalmSeconds = 7.f;
@@ -44,14 +26,6 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Cow")
 	void Disturb(AActor* Source, FVector Location);
 
-private:
-	UPROPERTY(Transient)
-	TObjectPtr<UStateTreeAIComponent> Tree;
-
-	UPROPERTY(VisibleAnywhere, Category="AI")
-	TObjectPtr<ULomAnimalMovementContext> Motion;
-
-	FTimerHandle CalmTimer;
-	FLomCowReaction Reaction;
-	void CheckCalm();
+	double LastImpact = -DBL_MAX;
+	friend struct FLomStateTreeTask_CowAgitated;
 };

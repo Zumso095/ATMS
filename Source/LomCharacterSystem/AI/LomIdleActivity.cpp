@@ -70,7 +70,7 @@ void ULomIdleActivityComponent::OnRep_Activity(FGameplayTag Previous)
 
 bool ULomIdleActivityComponent::CanUse(const FLomIdleOption& Option, double Now) const
 {
-	return !Option.bUseSmartObject_DEPRECATED && Option.Activity.IsValid() && Option.Weight > 0.f && Now >= ReadyAt.FindRef(Option.Activity);
+	return Option.Activity.IsValid() && Option.Weight > 0.f && Now >= ReadyAt.FindRef(Option.Activity);
 }
 
 void ULomIdleActivityComponent::DelayActivity(FGameplayTag Activity, double Until)
@@ -105,6 +105,19 @@ uint32 ULomIdleActivityComponent::ShowActivity(FGameplayTag Activity, TConstArra
 			if (Completion == ELomActivityEnd::MontageCompleted) Playback.Clip.bLoop = false;
 			if (InteractionTarget.IsSet() && !WarpName.IsNone())
 			{
+				const bool bNeedsWarp = Match->Montage ? Match->Montage->HasRootMotion() :
+					Match->Sequence && Match->Sequence->HasRootMotion();
+				if (bNeedsWarp && (!Character || !Character->FindComponentByClass<UMotionWarpingComponent>()))
+				{
+					// Fail before publishing a playback token, including on a headless server.
+					StopPlayback();
+					Playback = FLomActivityPlayback();
+					const FGameplayTag Previous = CurrentActivity;
+					CurrentActivity = FGameplayTag();
+					Result = ELomActivityResult::Failed;
+					if (Previous.IsValid()) OnRep_Activity(Previous);
+					return Token;
+				}
 				Playback.WarpTransform = InteractionTarget.GetValue();
 				Playback.WarpName = WarpName;
 			}
@@ -176,10 +189,11 @@ void ULomIdleActivityComponent::OnRep_Playback()
 	if (Character && !Playback.WarpName.IsNone() && Montage->HasRootMotion())
 	{
 		auto* Warping = Character->FindComponentByClass<UMotionWarpingComponent>();
+		// A root-motion interaction needs an authored warp component on this character.
 		if (!Warping)
 		{
-			Warping = NewObject<UMotionWarpingComponent>(Character);
-			Warping->RegisterComponent();
+			Result = ELomActivityResult::Failed;
+			return;
 		}
 		WarpComponent = Warping;
 		ActiveWarp = Playback.WarpName;

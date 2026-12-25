@@ -1,30 +1,17 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "GameFramework/Character.h"
+#include "AI/LomAICharacter.h"
 #include "LomPigCharacter.generated.h"
 
-class ULomAIVoiceComponent;
-class ULomIdleActivityComponent;
-class ULomAIBehaviorStateComponent;
 class USphereComponent;
 
 UCLASS()
-class LOMCHARACTERSYSTEM_API ALomPigCharacter : public ACharacter
+class LOMCHARACTERSYSTEM_API ALomPigCharacter : public ALomAICharacter
 {
 	GENERATED_BODY()
 public:
 	ALomPigCharacter();
-	virtual void BeginPlay() override;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI")
-	TObjectPtr<ULomAIVoiceComponent> Voice;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI")
-	TObjectPtr<ULomIdleActivityComponent> Activities;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI")
-	TObjectPtr<ULomAIBehaviorStateComponent> Behavior;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI")
 	TObjectPtr<USphereComponent> GuardZone;
@@ -48,9 +35,6 @@ public:
 	void EmitPigNoise(float Radius);
 
 private:
-	UFUNCTION()
-	void VoicePulse();
-
-	UFUNCTION()
-	void Contact(UPrimitiveComponent* HitComponent, AActor* Other, UPrimitiveComponent* OtherComp, FVector Impulse, const FHitResult& Hit);
+	virtual void VoicePulse() override;
+	virtual void Contact(UPrimitiveComponent* HitComponent, AActor* Other, UPrimitiveComponent* OtherComp, FVector Impulse, const FHitResult& Hit) override;
 };
