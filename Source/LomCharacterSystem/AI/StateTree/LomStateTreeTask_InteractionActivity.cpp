@@ -2,6 +2,8 @@
 
 #include "AI/LomIdleActivity.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/Controller.h"
 #include "StateTreeExecutionContext.h"
@@ -49,7 +51,16 @@ EStateTreeRunStatus FLomStateTreeTask_InteractionActivity::Tick(FStateTreeExecut
 		if (!Target.IsSet() || !IsValid(User)) return EStateTreeRunStatus::Failed;
 		const float Yaw = Target->Rotator().Yaw;
 		const float Current = User->GetActorRotation().Yaw;
-		const FRotator Facing(0., FMath::FixedTurn(Current, Yaw, 360.f * DeltaTime), 0.);
+		const ACharacter* Character = Cast<ACharacter>(User);
+		const UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
+		float Turn = 360.f * DeltaTime;
+		if (Movement && Movement->RotationRate.Yaw > 0.)
+		{
+			// Only characters with a turn rate ease into alignment. Other slot users keep their fixed step.
+			const float Error = FMath::Abs(FMath::FindDeltaAngleDegrees(Current, Yaw));
+			Turn = FMath::Min(float(Movement->RotationRate.Yaw) * DeltaTime, Error * (1.f - FMath::Exp(-14.f * DeltaTime)));
+		}
+		const FRotator Facing(0., FMath::FixedTurn(Current, Yaw, Turn), 0.);
 		if (const APawn* Pawn = Cast<APawn>(User); Pawn && Pawn->GetController())
 		{
 			Pawn->GetController()->SetControlRotation(Facing);

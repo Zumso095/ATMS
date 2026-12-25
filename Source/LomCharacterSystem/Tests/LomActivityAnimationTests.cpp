@@ -14,6 +14,41 @@
 #include "Engine/SkeletalMesh.h"
 #include "GameFramework/Character.h"
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLomActivityTurnTest, "Lom.AI.Animation.Turning",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLomActivityTurnTest::RunTest(const FString& Parameters)
+{
+	auto* Anim = NewObject<ULomActivityAnimInstance>(NewObject<USkeletalMeshComponent>());
+	constexpr float Dt = 1.f / 60.f;
+	Anim->UpdateLocomotion(0.f, 179.f, 150.f, Dt);
+	TestEqual(TEXT("No pivot on first frame"), Anim->WalkAlpha, 0.f);
+	Anim->UpdateLocomotion(0.f, -179.f, 150.f, Dt);
+	TestTrue(TEXT("Wrap turns right smoothly"), Anim->TurnRightAlpha > 0.f && Anim->TurnRightAlpha < 0.5f &&
+		Anim->TurnLeftAlpha == 0.f && Anim->WalkAlpha > 0.f && Anim->RunAlpha == 0.f);
+	for (int32 I = 1; I <= 24; ++I)
+	{
+		Anim->UpdateLocomotion(0.f, -179.f - 2.5f * I, 150.f, Dt);
+	}
+	TestTrue(TEXT("Reverse at cow turn rate"), Anim->TurnRightAlpha == 0.f && Anim->TurnLeftAlpha > .95f);
+	TestTrue(TEXT("Partial step when stationary"), Anim->WalkAlpha > .5f && Anim->WalkAlpha <= Anim->TurnStepWeight);
+	for (int32 I = 0; I < 40; ++I)
+	{
+		Anim->UpdateLocomotion(0.f, -239.f + (I % 2) * .05f, 150.f, Dt);
+	}
+	TestTrue(TEXT("Jitter settles to idle"), Anim->TurnLeftAlpha < .001f && Anim->WalkAlpha < .001f);
+	for (int32 I = 1; I <= 24; ++I)
+	{
+		Anim->UpdateLocomotion(Anim->RunSpeed, -239.f + I * 6.f, 360.f, Dt);
+	}
+	TestTrue(TEXT("Running turn keeps full stride"), Anim->TurnRightAlpha > .95f && Anim->RunAlpha == 1.f);
+	Anim->UpdateLocomotion(0.f, 45.f, 360.f, Dt);
+	TestTrue(TEXT("Snap resets directional weights"), Anim->TurnRightAlpha == 0.f && Anim->TurnLeftAlpha == 0.f);
+	Anim->UpdateLocomotion(0.f, 85.f, 360.f, .5f);
+	TestTrue(TEXT("No stale turn after gap"), Anim->TurnRightAlpha == 0.f && Anim->WalkAlpha == 0.f);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLomActivityAnimationTest, "Lom.AI.Idle.Animation",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

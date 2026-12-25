@@ -51,4 +51,21 @@ public:
 
 	UPROPERTY(Transient, BlueprintReadOnly, Category="Locomotion")
 	float RunAlpha = 0.f;
+
+	/** How much of the walk cycle to use while pivoting without translation. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Locomotion|Turning", meta=(ClampMin="0", ClampMax="1"))
+	float TurnStepWeight = 0.7f;
+
+	UPROPERTY(Transient, BlueprintReadOnly, Category="Locomotion|Turning")
+	float TurnLeftAlpha = 0.f;
+
+	UPROPERTY(Transient, BlueprintReadOnly, Category="Locomotion|Turning")
+	float TurnRightAlpha = 0.f;
+
+private:
+	friend class FLomActivityTurnTest;
+	void UpdateLocomotion(float Speed, float Yaw, float YawRateLimit, float DeltaSeconds);
+
+	TOptional<float> PreviousYaw;
+	float TurnWeight = 0.f;
 };

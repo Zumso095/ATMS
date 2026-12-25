@@ -7,6 +7,7 @@ public class LomCharacterSystem : ModuleRules
 	public LomCharacterSystem(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+		SetupGameplayDebuggerSupport(Target);
 		// Stamp the module in UTC so every installation of this binary reports the same version.
 		string BuildStamp = System.DateTime.UtcNow.ToString("yyMMdd.HHmm", System.Globalization.CultureInfo.InvariantCulture);
 		PrivateDefinitions.Add("LOM_BUILD_STAMP=\"" + BuildStamp + "\"");
@@ -20,6 +21,12 @@ public class LomCharacterSystem : ModuleRules
 			"Core", 
 			"CoreUObject", 
 			"Engine", 
+			"AIModule",
+			"StateTreeModule",
+			"GameplayStateTreeModule",
+			"SmartObjectsModule",
+			"GameplayInteractionsModule",
+			"MotionWarping",
 			"InputCore", 
 			"EnhancedInput",
             "GameplayTags",
@@ -40,6 +47,7 @@ public class LomCharacterSystem : ModuleRules
 		{
             "CoreOnline",
             "NetCore",
+            "NavigationSystem",
             "OnlineSubsystem",
             "OnlineSubsystemUtils",
             "AudioMixer",

@@ -1,12 +1,15 @@
 #include "AI/LomActivityAnimInstance.h"
 
 #include "AI/LomAICharacter.h"
-#include "GameFramework/Actor.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
 
 void ULomActivityAnimInstance::NativeInitializeAnimation()
 {
 	Super::NativeInitializeAnimation();
 	WalkAlpha = RunAlpha = 0.f;
+	PreviousYaw.Reset();
+	TurnWeight = TurnLeftAlpha = TurnRightAlpha = 0.f;
 	GuardAlpha = EscapeAlpha = AgitatedAlpha = 0.f;
 	BarkAlpha = BiteAlpha = SniffAlpha = 0.f;
 	BehaviorState = FGameplayTag();
@@ -40,9 +43,40 @@ void ULomActivityAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	BarkAlpha = Blend(BarkAlpha, BehaviorState == Warn ? Warn : Bark);
 	BiteAlpha = Blend(BiteAlpha, BehaviorState == Maul ? Maul : Bite);
 	SniffAlpha = Blend(SniffAlpha, BehaviorState == Track ? Track : Sniff);
-	const float Speed = Owner ? Owner->GetVelocity().Size2D() : 0.f;
+	const USkeletalMeshComponent* Mesh = GetSkelMeshComponent();
+	const UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
+	// Sample the visible mesh, including network smoothing, without requiring a replicated controller.
+	if (!Owner || !Mesh)
+	{
+		PreviousYaw.Reset();
+	}
+	UpdateLocomotion(Owner ? Owner->GetVelocity().Size2D() : 0.f,
+		Mesh ? Mesh->GetComponentRotation().Yaw : 0.f, Movement ? Movement->RotationRate.Yaw : 0.f, DeltaSeconds);
+}
+
+void ULomActivityAnimInstance::UpdateLocomotion(float Speed, float Yaw, float YawRateLimit, float DeltaSeconds)
+{
+	// Discard discontinuities on spawn, teleport or resuming a culled animation.
+	const float DeltaYaw = FMath::FindDeltaAngleDegrees(PreviousYaw.Get(Yaw), Yaw);
+	if (!PreviousYaw.IsSet() || DeltaSeconds > 0.25f || FMath::Abs(DeltaYaw) > 90.f)
+	{
+		TurnWeight = 0.f;
+	}
+	else if (DeltaSeconds > UE_SMALL_NUMBER)
+	{
+		const float Rate = DeltaYaw / DeltaSeconds;
+		const float FullTurn = YawRateLimit > 0.f ? FMath::Max(30.f, YawRateLimit * 0.85f) : 300.f;
+		const float Weight = FMath::GetMappedRangeValueClamped(FVector2f(12.f, FullTurn), FVector2f(0.f, 1.f), FMath::Abs(Rate));
+		// Smooth signed input so a reversal goes through the forward pose.
+		TurnWeight = FMath::Lerp(TurnWeight, FMath::Sign(Rate) * Weight, 1.f - FMath::Exp(-14.f * DeltaSeconds));
+	}
+	PreviousYaw = Yaw;
+	TurnLeftAlpha = FMath::Max(-TurnWeight, 0.f);
+	TurnRightAlpha = FMath::Max(TurnWeight, 0.f);
+
 	const float Walk = FMath::Clamp((Speed - 2.f) / FMath::Max(1.f, WalkSpeed * 0.5f), 0.f, 1.f);
 	const float Run = FMath::Clamp((Speed - WalkSpeed) / FMath::Max(1.f, RunSpeed - WalkSpeed), 0.f, 1.f);
-	WalkAlpha = FMath::FInterpConstantTo(WalkAlpha, Walk, DeltaSeconds, 8.f);
+	const float Step = FMath::Max(Walk, FMath::Abs(TurnWeight) * TurnStepWeight);
+	WalkAlpha = FMath::FInterpConstantTo(WalkAlpha, Step, DeltaSeconds, 8.f);
 	RunAlpha = FMath::FInterpConstantTo(RunAlpha, Run, DeltaSeconds, 8.f);
 }
