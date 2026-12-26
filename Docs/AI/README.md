@@ -13,6 +13,7 @@
 |---|---|
 | [Дизайн-документы](../Design/GDD/README.md) | Карта «система → документ геймдизайнера → связи», [открытые вопросы](../Design/GDD/OpenQuestions.md), [журнал важных изменений](../Design/GDD/Changes.md) |
 | [Architecture.md](Architecture.md) | Кто за что отвечает: GameMode, PlayerController, PlayerState, персонаж, GAS, UI-слои, смерть и возрождение |
+| [Systems/AI.md](Systems/AI.md) | **Обязательный стандарт для всех ИИ игровых NPC.** Общая база, решения StateTree, восприятие, GAS, Smart Objects, требования ГД и проверка при ревью |
 | [Conventions.md](Conventions.md) | Общий регламент BP и C++. Ответственность, размещение, именование, сеть, межсистемные вызовы и выбор проверки |
 | [ContentLayout.md](ContentLayout.md) | Где лежит контент после переноса из плагинов Jelly и AllienTookMyStaff, редиректы старых путей, как влить старую ветку |
 | [Engine.md](Engine.md) | Версия движка UE 5.9: установка и первая сборка, какие плагины включены и почему, что сломалось при переходе с 5.8 |
@@ -22,6 +23,7 @@
 | [Systems/Telekinesis.md](Systems/Telekinesis.md) | Управление захватом и поворотом, разделение Shared Physics и Legacy, история сетевой реализации и правила дверей |
 | [Systems/TK01.md](Systems/TK01.md) | Совместный ТК, физика и сглаживание, подключение через AbilitySet, тестовая арена и [результаты сетевых проверок](Systems/TK01.md#проверка-после-удаления-передачи-owner-24122026) |
 | [Systems/Items.md](Systems/Items.md) | Физические предметы: B_Pickupable, физика из ItemDefinition, спавнер BP_J_ItemSpawner_New, обводка по качеству и почему предмет не обводится, толкание, стояние на предмете, тележка, спавн по строковому пути и кук (сбитый замок) |
+| [Systems/Spawn.md](Systems/Spawn.md) | Проект рандомизации спавна. Точки и зоны, бюджеты по Price, веса, ловушки, запросы миссий, аудит Blueprint и план проверки |
 | [Systems/Inventory.md](Systems/Inventory.md) | Инвентарь на GAS: подбор, выбрасывание, tag stacks, делегаты для UI |
 | [Systems/GAS.md](Systems/GAS.md) | Изменение способности или атрибута: ASC, выдача и снятие, ввод, политики выполнения, отмена, эффекты и сетевое предсказание |
 | [Systems/DNA.md](Systems/DNA.md) | Типы DNA, генерация по DA_J_DNAConfig, сканер, новый DNA-пылесос |
