@@ -35,16 +35,18 @@ HUD `W_J_GameHUD` унаследован от `CommonActivatableWidget` и не 
 2. **Задать HUD режим `Game` или `All`** через Get Desired Input Config. Может измениться захват мыши и курсор. В проекте не пробовали.
 3. **Вернуть старое поведение целиком:** в `ALomPlayerController` переопределить `ShouldSuppressLegacyInputDelegates()`, чтобы она возвращала `false`. В проекте не пробовали.
 
-## Состояние на 24.12.2026
+## Состояние на 25.12.2026
 
 | Где | Клавиши | Состояние |
 |---|---|---|
-| `Allien_PlayerController` | F10, Insert (консоль читов) | Переведены на `/Game/Jelly/Cheats/IA_CheatConsole` |
-| `P_Spectator_Allien` | Обзор мышью, ЛКМ и ПКМ (смена игрока) | Переведены на `IA_Look`, `IA_Fire`, `IA_Throw`. `bAddDefaultMovementBindings` выключен, чтобы камера не поворачивалась дважды |
-| `Allien_PlayerController` | Escape, Shift+Escape | Старые узлы |
-| `CH_Allien` | Колесо мыши | Старые узлы |
+| `Allien_PlayerController` | F10, Insert (консоль читов) | `/Game/Jelly/Cheats/IA_CheatConsole` |
+| `Allien_PlayerController` | Escape (меню паузы) | `/Game/Jelly/Input/IA_PauseMenu` → `TogglePauseMenu`. Shift+Escape вызывает то же действие. Закрывает меню `W_GamePause.OnKeyDown` |
+| `Allien_PlayerController` | Tab (панель квестов) | `IA_ExtendedHUD`, пин **Started** → `ToggleQuestBar`. У привязки триггер Hold, поэтому `Triggered` сработает только после удержания |
+| `CH_Allien` | Колесо мыши (расстояние при ТК) | `IA_ChangeObjectDistance`, шаг 10 см. Двигает `TelekinesTarget` для старого ТК и вызывает `AdjustDistance` у `LomTelekinesisComponent` для `Shared Physics` |
+| `CH_Jelly_Player` | Left Alt (поворот предмета) | `IA_RotateObject` включает и выключает `AltHold` |
+| `P_Spectator_Allien` | Обзор мышью, ЛКМ и ПКМ (смена игрока) | `IA_Look`, `IA_Fire`, `IA_Throw`. `bAddDefaultMovementBindings` выключен, чтобы камера не поворачивалась дважды |
 | `P_Spectator_Allien_Dev` | Свои клавиши | Старые узлы |
 
-Список неполный: весь проект на старые узлы не проверяли.
+`Shared Physics` не читает `TelekinesTarget`: расстояние хранит компонент захвата. Одного сдвига этой точки для нового ТК недостаточно.
 
-**Причина неизвестна:** Escape у пользователя на клиенте работает, хотя это старый узел. При проверке скриптом он не сработал.
+Поиск `K2Node_InputKey` 25.12.2026 нашёл старые узлы ещё в демо-ассетах и в `CH_Jelly_ChaosPlayer`, `B_J_DNADebug`, `BP_BaseDrivable01`. Какие из них нужны в игре, не проверяли.

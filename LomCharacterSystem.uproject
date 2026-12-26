@@ -261,7 +261,7 @@
 		},
 		{
 			"Name": "MassCrowd",
-			"Enabled": true
+			"Enabled": false
 		},
 		{
 			"Name": "GPULightmass",

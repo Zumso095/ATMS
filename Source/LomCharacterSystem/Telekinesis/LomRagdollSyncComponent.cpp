@@ -203,6 +203,7 @@ void ULomRagdollSyncComponent::EnterRagdoll()
 		// and every tick would throw the bodies further away.
 		Mesh->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
 		Mesh->SetSimulatePhysics(true);
+		ApplyMass();
 		SetDamping(FreeDamping);
 	}
 	else
@@ -255,6 +256,28 @@ void ULomRagdollSyncComponent::LeaveRagdoll()
 		Move->SetComponentTickEnabled(true);
 		if (Owner->HasAuthority()) Move->SetMovementMode(MOVE_Falling);
 	}
+}
+
+void ULomRagdollSyncComponent::ApplyMass()
+{
+	const double Current = GetMesh()->GetMass();
+	if (MassKg <= 0.f || Current <= 0.) return;
+	// Relative to the present mass, so a second ragdoll does not change it again.
+	const double Factor = MassKg / Current;
+	for (int32 I = 0; I < Bodies.Num(); ++I)
+	{
+		FBodyInstance* Body = GetSimulatedBody(I);
+		if (!Body) continue;
+		// A mass scale would not affect bodies with a fixed mass in the physics asset.
+		Body->SetMassOverride(Body->GetBodyMass() * Factor);
+		Body->UpdateMassProperties();
+	}
+}
+
+float ULomRagdollSyncComponent::GetCarryMass() const
+{
+	const USkeletalMeshComponent* Mesh = GetMesh();
+	return MassKg > 0.f || !Mesh ? MassKg : Mesh->GetMass();
 }
 
 void ULomRagdollSyncComponent::SetDamping(const FVector2D& Damping)

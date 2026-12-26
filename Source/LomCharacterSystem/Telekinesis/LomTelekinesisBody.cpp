@@ -51,6 +51,13 @@ namespace LomTKBody
 	constexpr float ReleaseBlendSeconds = 0.25f;
 	static TAutoConsoleVariable<int32> SoftSpring(TEXT("Lom.TK.SoftSpring"), 0,
 		TEXT("1: soft carrying spring that keeps the item's orientation. Read by the server when an item is first grabbed."));
+	static TAutoConsoleVariable<float> WeightFeel(TEXT("Lom.TK.WeightFeel"), 1.f,
+		TEXT("0..1: how much slower a heavy item follows. Above 0 the strength of the holders adds up and any item can be lifted alone. ")
+		TEXT("0: old response, one player per 40 kg. Carts are not affected. Read by the server when an item is first grabbed."));
+
+	static TAutoConsoleVariable<int32> PointPull(TEXT("Lom.TK.PointPull"), 1,
+		TEXT("1: items hang and swing from the point where they are held. Takes priority over the centred hold of Lom.TK.SoftSpring. 0: they float as a whole. ")
+		TEXT("Read by the server for all players, change it with the tkpoint cheat."));
 
 	// Chaos integrates the torque and handles contacts. Limit the target speed
 	// and acceleration separately, including when a packet covers several frames.
@@ -398,12 +405,68 @@ void ALomTelekinesisBody::SetHeldPhysics(bool bHeld, bool bForce)
 	const FLomTKPhysicsProfile& Profile = bHeld ? Trial.Held : Trial.Rest;
 	Mesh->SetMassOverrideInKg(NAME_None, Profile.MassKg);
 	Mesh->SetLinearDamping(Profile.LinearDamping);
-	Mesh->SetAngularDamping(Profile.AngularDamping);
+	Mesh->SetAngularDamping(bHeld ? HeldAngularDamping() : Profile.AngularDamping);
 	bHeldPhysics = bHeld;
 	OnHeldPhysicsChanged(bHeld);
 	UE_LOG(LogLomTKBody, Display, TEXT("TK07 physics net=%d mesh=%s held=%d kg=%.2f linear=%.2f angular=%.2f grips=%d min=%d"),
 		int32(GetNetMode()), *GetNameSafe(Mesh->GetStaticMesh()), bHeld, Mesh->GetMass(),
 		Mesh->GetLinearDamping(), Mesh->GetAngularDamping(), PresentationCount(), MinGrabbers);
+}
+
+void ALomTelekinesisBody::SetPointPull(bool bEnabled)
+{
+	// Every held body picks this up on its next server tick.
+	LomTKBody::PointPull->Set(bEnabled ? 1 : 0, ECVF_SetByConsole);
+}
+
+void ALomTelekinesisBody::RefreshPointPull()
+{
+	const bool bEnabled = UsesTK10() && !bCanRoll && LomTKBody::PointPull.GetValueOnGameThread() != 0;
+	if (!HasAuthority() || bEnabled == bPointPull) return;
+	FlushNetDormancy();
+	bPointPull = bEnabled;
+	OnRep_PointPull();
+	ForceNetUpdate();
+}
+
+void ALomTelekinesisBody::OnRep_PointPull()
+{
+	if (bHeldPhysics && IsValid(Mesh) && Mesh != GetRootComponent() && Mesh->IsRegistered())
+		Mesh->SetAngularDamping(HeldAngularDamping());
+}
+
+float ALomTelekinesisBody::HeldAngularDamping() const
+{
+	return HangsFromGrips() ? FMath::Min(Trial.Held.AngularDamping, LomTKCarryRules::HangingAngularDamping) : Trial.Held.AngularDamping;
+}
+
+LomTKCarryRules::FHangingGrip ALomTelekinesisBody::HangAt(const FVector& Anchor, float DeltaSeconds) const
+{
+	const FBodyInstance* Body = Mesh->GetBodyInstance();
+	if (!Body || !Body->IsValidBodyInstance()) return {};
+	const FTransform Principal = Body->GetMassSpaceToWorldSpace();
+	return LomTKCarryRules::MakeHangingGrip(Principal.InverseTransformVectorNoScale(Anchor - Principal.GetLocation()),
+		Body->GetBodyInertiaTensor(), Mesh->GetMass(), GetWorld()->GetGravityZ(), DeltaSeconds);
+}
+
+void ALomTelekinesisBody::SwingReplica(float DeltaSeconds)
+{
+	// The supported replica has no gravity. The server's support acts at the grips, so what
+	// remains of the two is a pure torque that swings the centre of mass below them.
+	const int32 Count = LocalAnchors.Num();
+	if (!HangsFromGrips() || bTurning || !Count || Count != PresentationCount() || !IsValid(Mesh)
+		|| SupportedReplica.Get() != Mesh || !Mesh->IsSimulatingPhysics()
+		|| DeltaSeconds <= 0.f || DeltaSeconds >= 0.1f) return;
+	const FVector Center = Mesh->GetCenterOfMass();
+	const FVector Support(0., 0., Mesh->GetMass() * FMath::Abs(GetWorld()->GetGravityZ()) / Count);
+	FVector Torque = FVector::ZeroVector;
+	for (const FVector& Local : LocalAnchors)
+	{
+		const FVector Anchor = Mesh->GetComponentTransform().TransformPosition(Local);
+		Torque += FVector::CrossProduct(Anchor - Center, Support * HangAt(Anchor, DeltaSeconds).Share);
+	}
+	// Let an item that already hangs still go to sleep.
+	if (Torque.Size() > 0.5 * Mesh->GetInertiaTensor(NAME_None).GetMin()) Mesh->AddTorqueInRadians(Torque);
 }
 
 int32 ALomTelekinesisBody::LiftRequirement() const
@@ -416,7 +479,11 @@ int32 ALomTelekinesisBody::LiftRequirement() const
 
 float ALomTelekinesisBody::GripForceLimit(float MassKg, int32 Count) const
 {
-	if (!bCanRoll || Count <= 0) return MaxForcePerGrip;
+	if (Count <= 0) return MaxForcePerGrip;
+	// The strength of a player is limited in MakePullResponse. This budget must only leave room for
+	// gravity, that pull and the compensated mesh drag of an item far above the old capacity.
+	if (WeightFeel > 0.f) return FMath::Max(MaxForcePerGrip, 9000.f * MassKg / Count);
+	if (!bCanRoll) return MaxForcePerGrip;
 	// Keep the standard budget for lighter bodies. A heavier pair needs room
 	// for the spring after supporting gravity. Solo drag must stay below lift.
 	const float WeightShare = MassKg * FMath::Abs(GetWorld()->GetGravityZ()) / Count;
@@ -524,8 +591,11 @@ void ALomTelekinesisBody::UpdateLocalResponse(const APawn* Pawn, uint32 Id, cons
 		Response.QuietSeconds = 0.f;
 		return;
 	}
-	constexpr float SettleSeconds = 0.65f;
 	constexpr float FadeSeconds = 0.2f;
+	const auto Pull = LomTKCarryRules::MakePullResponse(Trial.Held.MassKg, 1, Mesh->GetLinearDamping(),
+		DeltaSeconds, StiffnessPerKg, DampingPerKg,
+		bSoftSpring ? LomTKCarryRules::EPullModel::Soft : LomTKCarryRules::EPullModel::TK10, WeightFeel);
+	const float SettleSeconds = Pull.SettleSeconds;
 	if (bStill && Response.QuietSeconds >= SettleSeconds) return;
 	if (!Response.bActive)
 	{
@@ -535,15 +605,12 @@ void ALomTelekinesisBody::UpdateLocalResponse(const APawn* Pawn, uint32 Id, cons
 	}
 	// Predict only the supported spring. UE still reconciles the simulated proxy to
 	// replicated movement. No client transform, velocity or throw is sent upstream.
-	const auto Pull = LomTKCarryRules::MakePullResponse(Trial.Held.MassKg, 1, Mesh->GetLinearDamping(),
-		DeltaSeconds, StiffnessPerKg, DampingPerKg,
-		bSoftSpring ? LomTKCarryRules::EPullModel::Soft : LomTKCarryRules::EPullModel::TK10);
-	const FVector Goal = FMath::VInterpConstantTo(Response.Goal, Aim, DeltaSeconds, TargetSpeedCmPerSec * Pull.SpeedScale);
+	const FVector Goal = FMath::VInterpConstantTo(Response.Goal, Aim, DeltaSeconds, Pull.TargetSpeed(TargetSpeedCmPerSec));
 	// A long pull needs time to reach the crosshair. Estimate that time from the
 	// last input, never from a contact point changing under network correction.
 	if (!bStill)
 		Response.QuietSeconds = -FMath::Min(1.5f, float(FVector::Dist(Aim, Response.Goal)) /
-			FMath::Max(1.f, TargetSpeedCmPerSec * Pull.SpeedScale));
+			FMath::Max(1.f, Pull.TargetSpeed(TargetSpeedCmPerSec)));
 	else Response.QuietSeconds += DeltaSeconds;
 	Response.Goal = LomTKCollision::LimitTarget(Mesh, Anchor, Goal);
 	Response.Weight = FMath::Clamp((SettleSeconds - Response.QuietSeconds) / FadeSeconds, 0.f, 1.f);
@@ -554,7 +621,8 @@ void ALomTelekinesisBody::UpdateLocalResponse(const APawn* Pawn, uint32 Id, cons
 	}
 	const double Inertia = Mesh->GetInertiaTensor(NAME_None).GetMin();
 	const float Mass = Mesh->GetMass();
-	const double Leverage = Inertia > UE_SMALL_NUMBER && !PullsThroughCenter(LocalAnchors.Num())
+	const double Leverage = HangsFromGrips() ? HangAt(Anchor, DeltaSeconds).Leverage
+		: Inertia > UE_SMALL_NUMBER && !PullsThroughCenter(LocalAnchors.Num())
 		? FVector::DistSquared(Anchor, Mesh->GetCenterOfMass()) * Mass / Inertia : -1.;
 	const auto Forces = Pull.ResolveForces(Response.Goal - Anchor, Mesh->GetPhysicsLinearVelocityAtPoint(Anchor),
 		Mesh->GetPhysicsLinearVelocity(), FVector::ZeroVector, Mass, Leverage,
@@ -849,7 +917,7 @@ void ALomTelekinesisBody::UpdateVisualTransform(float DeltaSeconds)
 			// Predict the selected point, not the pivot. The same clearance test follows.
 			const auto Pull = LomTKCarryRules::MakePullResponse(Trial.Held.MassKg, 1, Mesh->GetLinearDamping(),
 				DeltaSeconds, StiffnessPerKg, DampingPerKg,
-				bSoftSpring ? LomTKCarryRules::EPullModel::Soft : LomTKCarryRules::EPullModel::TK10);
+				bSoftSpring ? LomTKCarryRules::EPullModel::Soft : LomTKCarryRules::EPullModel::TK10, WeightFeel);
 			const FVector Prev = From.TransformPosition(Response.Anchor);
 			const FVector Error = Response.Goal - Prev;
 			Response.DisplayVelocity += Pull.Acceleration(Error, Response.DisplayVelocity) * DeltaSeconds;
@@ -936,6 +1004,9 @@ void ALomTelekinesisBody::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 	DOREPLIFETIME(ALomTelekinesisBody, PendingThrowCount);
 	DOREPLIFETIME(ALomTelekinesisBody, bTurning);
 	DOREPLIFETIME(ALomTelekinesisBody, bSoftSpring);
+	DOREPLIFETIME(ALomTelekinesisBody, WeightFeel);
+	DOREPLIFETIME(ALomTelekinesisBody, bPointPull);
+	DOREPLIFETIME(ALomTelekinesisBody, bKeepsTurn);
 	DOREPLIFETIME(ALomTelekinesisBody, SoloTargetOffset);
 }
 
@@ -947,7 +1018,19 @@ void ALomTelekinesisBody::RefreshCarryRequirements()
 	const float PreviousMass = CarryMassKg;
 	CarryMassKg = Trial.bExternalPickup ? Trial.Rest.MassKg : Mesh->GetMass();
 	if (PendingThrowCount && !FMath::IsNearlyEqual(PreviousMass, CarryMassKg)) ClearThrowVotes();
-	const int32 Required = bCanRoll ? 1 : LomTKCarryRules::RequiredGrabbers(CarryMassKg);
+	// Fixed for a whole hold, so every client predicts the same weight.
+	if (Grips.IsEmpty())
+	{
+		const float Feel = UsesTK10() && !bCanRoll ? FMath::Clamp(LomTKBody::WeightFeel.GetValueOnGameThread(), 0.f, 1.f) : 0.f;
+		if (Feel != WeightFeel)
+		{
+			FlushNetDormancy();
+			WeightFeel = Feel;
+		}
+	}
+	int32 Required = bCanRoll ? 1 : LomTKCarryRules::RequiredGrabbers(CarryMassKg);
+	// The holders' strength adds up instead of a minimum team. An invalid mass still cannot be lifted.
+	if (WeightFeel > 0.f && Required != MAX_int32) Required = 1;
 	if (Required == MinGrabbers) return;
 
 	// A lower threshold must not turn an incomplete vote for the previous load into a throw.
@@ -1019,6 +1102,7 @@ bool ALomTelekinesisBody::TryGrip(APawn* Pawn, uint32 GripId, const FVector& Wor
 
 	RefreshCarryRequirements();
 	if (MinGrabbers == MAX_int32) return false;
+	RefreshPointPull();
 	if (Grips.IsEmpty())
 	{
 		bSoftSpring = UsesTK11() && LomTKBody::SoftSpring.GetValueOnGameThread() != 0;
@@ -1088,6 +1172,8 @@ void ALomTelekinesisBody::UpdateTurn(const FTransform& Pose, double Now, float D
 		for (FGrip& Grip : Grips)
 			Grip.TurnArm = Pose.TransformPosition(Grip.LocalAnchor) - Center - Grip.TargetOffset;
 		bTurning = true;
+		bKeepsTurn = true;
+		OnRep_PointPull();
 		ForceNetUpdate();
 	}
 	if (bInput)
@@ -1262,6 +1348,7 @@ void ALomTelekinesisBody::PublishGrips()
 {
 	// Never let a departing player's queued input rotate a replacement grip.
 	ResetTurn();
+	if (Grips.IsEmpty()) bKeepsTurn = false;
 	// A release and re-grip at the same point can coalesce to an identical anchor array.
 	if (Trial.bExternalPickup)
 	{
@@ -1380,6 +1467,7 @@ void ALomTelekinesisBody::Tick(float DeltaSeconds)
 	}
 	if (GetNetMode() == NM_Client)
 	{
+		SwingReplica(DeltaSeconds);
 		UpdateVisualTransform(DeltaSeconds);
 #if UE_BUILD_DEVELOPMENT
 		if (LocalResponse.Id) TraceMotion(LocalResponse.Anchor, LocalResponse.Aim, LocalResponse.Goal, LocalResponse.Id, DeltaSeconds);
@@ -1411,6 +1499,7 @@ void ALomTelekinesisBody::Tick(float DeltaSeconds)
 	}
 
 	RefreshCarryRequirements();
+	if (!Grips.IsEmpty()) RefreshPointPull();
 	const bool bRolling = bCanRoll && Grips.Num() == 1 && LiftRequirement() > 1;
 	// After the second grip lets go, let gravity act unassisted until the body
 	// reaches a surface. The client also simulates normal gravity in this state.
@@ -1456,9 +1545,9 @@ void ALomTelekinesisBody::Tick(float DeltaSeconds)
 		? LomTKCarryRules::MakePullResponse(Trial.Held.MassKg, Grips.Num(), Mesh->GetLinearDamping(),
 			DeltaSeconds, StiffnessPerKg, DampingPerKg,
 			!bTK10 ? LomTKCarryRules::EPullModel::TK09
-				: bSoftSpring ? LomTKCarryRules::EPullModel::Soft : LomTKCarryRules::EPullModel::TK10)
+				: bSoftSpring ? LomTKCarryRules::EPullModel::Soft : LomTKCarryRules::EPullModel::TK10, WeightFeel)
 		: LomTKCarryRules::FPullResponse{};
-	const float Speed = TargetSpeedCmPerSec * (Trial.bExternalPickup ? Pull.SpeedScale : Scale);
+	const float Speed = Trial.bExternalPickup ? Pull.TargetSpeed(TargetSpeedCmPerSec) : TargetSpeedCmPerSec * Scale;
 	// Compensate linear drag at the centre of mass. Applying it at the grip would add torque.
 	const FVector CenterVelocity = Trial.bExternalPickup || bTurning ? Mesh->GetPhysicsLinearVelocity() : FVector::ZeroVector;
 	const FVector Center = bTK10 || bTurning ? Mesh->GetCenterOfMass() : FVector::ZeroVector;
@@ -1500,9 +1589,10 @@ void ALomTelekinesisBody::Tick(float DeltaSeconds)
 		else if (bTK10)
 		{
 			// Negative leverage applies the whole pull at the centre of mass.
-			const double Leverage = PullsThroughCenter(Grips.Num()) ? -1.
+			const auto Hang = HangsFromGrips() ? HangAt(ForcePoint, DeltaSeconds) : LomTKCarryRules::FHangingGrip{};
+			const double Leverage = Hang.Share > 0. ? Hang.Leverage : PullsThroughCenter(Grips.Num()) ? -1.
 				: FVector::DistSquared(ForcePoint, Center) * MassOverInertia;
-			const auto Forces = Pull.ResolveForces(Error, Velocity, CenterVelocity, Lift, MassShare, Leverage, ForceLimit);
+			const auto Forces = Pull.ResolveForces(Error, Velocity, CenterVelocity, Lift, MassShare, Leverage, ForceLimit, Hang.Share);
 			Mesh->AddForceAtLocation(Forces.AtAnchor, ForcePoint);
 			Mesh->AddForce(Forces.AtCenter);
 		}

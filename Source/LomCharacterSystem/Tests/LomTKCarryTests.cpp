@@ -10,7 +10,9 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/WorldSettings.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/ScopeExit.h"
+#include "Telekinesis/LomRagdollTestNPC.h"
 #include "Telekinesis/LomTKCarryRules.h"
 #include "Telekinesis/LomTelekinesisBody.h"
 
@@ -535,6 +537,293 @@ bool FLomTKCarryStrain::RunTest(const FString& Parameters)
 	TestTrue(TEXT("One player drags 50 kg"), Drag.Shift > 15.);
 	TestTrue(TEXT("Two players lift 50 kg"), Pair.Low > 30.);
 	TestTrue(TEXT("Two of three raise the edge of 110 kg"), PairHeavy.Edge > 5.);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLomTKCarryWeightFeel, "Lom.Telekinesis.Carry.WeightFeel",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLomTKCarryWeightFeel::RunTest(const FString& Parameters)
+{
+	using namespace LomTKCarryRules;
+	constexpr float Drag = 10.f;
+	struct FRun { double To90 = 99.; double Peak = 0.; double Late = 0.; double Lag = 0.; };
+	// One axis through the centre of mass with the mesh drag of the items: a 100 cm step, then a 200 cm/s walk.
+	const auto Run = [](float MassKg, int32 Players, float Dt, EPullModel Model)
+	{
+		const auto Pull = MakePullResponse(MassKg, Players, Drag, Dt, 100.f, 16.f, Model, 1.f);
+		const double Speed = Pull.TargetSpeed(600.f);
+		double Position = 0., Velocity = 0., Target = 0.;
+		const auto Advance = [&](double Aim)
+		{
+			Target += FMath::Clamp(Aim - Target, -Speed * Dt, Speed * Dt);
+			Velocity += (Pull.Acceleration(FVector(Target - Position, 0, 0), FVector(Velocity, 0, 0)).X
+				+ (Pull.DampingCompensation - Drag) * Velocity) * Dt;
+			Position += Velocity * Dt;
+		};
+		FRun Result;
+		for (int32 I = 1; I * Dt < 6.; ++I)
+		{
+			Advance(100.);
+			if (Position >= 90. && Result.To90 > 90.) Result.To90 = I * Dt;
+			Result.Peak = FMath::Max(Result.Peak, Position);
+			if (I * Dt > 5.) Result.Late = FMath::Max(Result.Late, FMath::Abs(Position - 100.));
+		}
+		Position = Velocity = Target = 0.;
+		double Aim = 0.;
+		for (int32 I = 1; I * Dt < 4.; ++I)
+		{
+			Aim += 200. * Dt;
+			Advance(Aim);
+			Result.Lag = FMath::Max(Result.Lag, Aim - Position);
+		}
+		return Result;
+	};
+	for (const EPullModel Model : {EPullModel::TK10, EPullModel::Soft})
+	{
+		const bool bSoft = Model == EPullModel::Soft;
+		for (const float Dt : {1.f / 120.f, 1.f / 60.f, 1.f / 30.f})
+		{
+			const FString Case = FString::Printf(TEXT("%s %.0f Hz "), bSoft ? TEXT("soft") : TEXT("hard"), 1.f / Dt);
+			double Previous = 0.;
+			for (float Mass : {1.f, 5.f, 20.f, 40.f, 80.f})
+			{
+				const FRun Solo = Run(Mass, 1, Dt, Model), Pair = Run(Mass, 2, Dt, Model);
+				AddInfo(FString::Printf(TEXT("%s%.0f kg: solo %.2f s peak %.1f lag %.0f | pair %.2f s lag %.0f"), *Case, Mass,
+					Solo.To90, Solo.Peak, Solo.Lag, Pair.To90, Pair.Lag));
+				TestTrue(Case + TEXT("Every weight arrives, later than a lighter one"), Solo.To90 < 1.5 && Solo.To90 > Previous);
+				TestTrue(Case + TEXT("No large overshoot"), Solo.Peak < (bSoft ? 118. : 103.));
+				TestTrue(Case + TEXT("Comes to rest"), Solo.Late < 2.);
+				TestTrue(Case + TEXT("Follows a walking player"), Solo.Lag < 150.);
+				if (Mass >= 5.f) TestTrue(Case + TEXT("A partner makes it quicker"), Pair.To90 < 0.93 * Solo.To90 && Pair.Lag < Solo.Lag);
+				if (Mass >= 40.f) TestTrue(Case + TEXT("Much quicker when it is heavy"), Pair.To90 < 0.75 * Solo.To90);
+				Previous = Solo.To90;
+			}
+		}
+		constexpr float Dt = 1.f / 60.f;
+		const auto Make = [Model](float Mass, int32 Players, float Feel) { return MakePullResponse(Mass, Players, Drag, Dt, 100.f, 16.f, Model, Feel); };
+		const auto Same = [](const FPullResponse& A, const FPullResponse& B)
+		{
+			return A.Stiffness == B.Stiffness && A.Damping == B.Damping && A.MaxAcceleration == B.MaxAcceleration
+				&& A.SpeedScale == B.SpeedScale && A.DampingCompensation == B.DampingCompensation
+				&& A.SpeedLimit == B.SpeedLimit && A.SettleSeconds == B.SettleSeconds;
+		};
+		const auto Light = Make(1.f, 1, 1.f), OldLight = Make(1.f, 1, 0.f);
+		TestTrue(TEXT("1 kg keeps its response"), Light.Stiffness == OldLight.Stiffness && Light.Damping == OldLight.Damping
+			&& Light.MaxAcceleration == OldLight.MaxAcceleration && Light.TargetSpeed(600.f) == OldLight.TargetSpeed(600.f));
+		TestTrue(TEXT("Zero is the old response"), Same(Make(39.f, 1, 0.f), MakePullResponse(39.f, 1, Drag, Dt, 100.f, 16.f, Model)));
+		TestTrue(TEXT("Only the share of the mass counts"), Same(Make(80.f, 2, 1.f), Make(40.f, 1, 1.f)));
+		for (int32 Players : {1, 2, 3, 4})
+			TestTrue(TEXT("The strength of the holders adds up"), FMath::IsNearlyEqual(
+				Make(200.f, Players, 1.f).MaxAcceleration * 200., Players * 1000. * ComfortKgPerPlayer, 1.));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLomTKSharedStrength, "Lom.Telekinesis.Carry.SharedStrength",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLomTKSharedStrength::RunTest(const FString& Parameters)
+{
+	auto* Feel = IConsoleManager::Get().FindConsoleVariable(TEXT("Lom.TK.WeightFeel"));
+	if (!TestNotNull(TEXT("Setting"), Feel)) return false;
+	const float Saved = Feel->GetFloat();
+	ON_SCOPE_EXIT { Feel->Set(Saved, ECVF_SetByCode); };
+	for (const bool bShared : {true, false})
+	{
+		Feel->Set(bShared ? 1.f : 0.f, ECVF_SetByCode);
+		UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+		if (!TestNotNull(TEXT("World"), World)) return false;
+		ON_SCOPE_EXIT { World->DestroyWorld(false); };
+		const FTransform Spawn(FVector(300, 0, 100));
+		auto* Item = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), Spawn);
+		auto* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+		if (!TestTrue(TEXT("Item"), Item && Cube)) return false;
+		auto* Mesh = Item->GetStaticMeshComponent();
+		Item->SetMobility(EComponentMobility::Movable);
+		Mesh->SetStaticMesh(Cube);
+		Mesh->SetCollisionProfileName(TEXT("PhysicsActor"));
+		Mesh->SetSimulatePhysics(true);
+		Item->SetReplicates(true);
+		Item->SetReplicateMovement(true);
+		if (!Item->HasActorBegunPlay()) Item->DispatchBeginPlay();
+		FLomTKPhysicsProfile Profile;
+		Profile.MassKg = 80.f;
+		Profile.LinearDamping = 10.f;
+		Profile.AngularDamping = 18.f;
+		auto* Body = World->SpawnActorDeferred<ALomTelekinesisBody>(ALomTelekinesisBody::StaticClass(),
+			Spawn, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (!TestTrue(TEXT("Bound"), Body && Body->BindExternalPickup(Item, Profile, Profile, true))) return false;
+		Body->FinishSpawning(Spawn);
+		if (!Body->IsActorInitialized()) Body->PostInitializeComponents();
+		if (!Body->HasActorBegunPlay()) Body->DispatchBeginPlay();
+		if (!TestTrue(TEXT("Uses the item's mesh"), Body->GetMesh() == Mesh)) return false;
+		APawn* Players[2] = {};
+		for (APawn*& Player : Players)
+		{
+			Player = World->SpawnActor<APawn>();
+			auto* Controller = World->SpawnActor<APlayerController>();
+			if (!Player || !Controller) return false;
+			Controller->Possess(Player);
+		}
+		const FVector Center = Item->GetActorLocation();
+		const auto Grip = [&](int32 I) { return Body->TryGrip(Players[I], 1, Center + FVector(0, I * 40 - 20, 0), Center + FVector(0, 0, 100)); };
+		const auto Step = [Body]() { Body->Tick(1.f / 60.f); };
+		TestTrue(TEXT("First player"), Grip(0));
+		Step();
+		TestEqual(TEXT("One player lifts 80 kg only with shared strength"), Body->GetLastForceCount(), bShared ? 1 : 0);
+		TestEqual(TEXT("Otherwise the player only strains"), Body->GetLastStrainCount(), bShared ? 0 : 1);
+		TestEqual(TEXT("Minimum"), Body->GetMinGrabbers(), bShared ? 1 : 2);
+		TestEqual(TEXT("Visibly overloaded"), Body->IsOverloaded(), bShared);
+		// The rule stays fixed until everyone has let go.
+		Feel->Set(bShared ? 0.f : 1.f, ECVF_SetByCode);
+		TestTrue(TEXT("Second player"), Grip(1));
+		Step();
+		TestEqual(TEXT("Two players lift it either way"), Body->GetLastForceCount(), 2);
+		TestEqual(TEXT("The rule does not change during a hold"), Body->GetMinGrabbers(), bShared ? 1 : 2);
+		Body->ReleaseGrip(Players[1], 1);
+		Step();
+		TestEqual(TEXT("A partner letting go drops it only with the old rule"), Body->GetLastForceCount(), bShared ? 1 : 0);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLomTKPointPull, "Lom.Telekinesis.Carry.PointPull",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLomTKPointPull::RunTest(const FString& Parameters)
+{
+	using namespace LomTKCarryRules;
+	struct FItem { const TCHAR* Name; double Width; double Height; float MassKg; FVector2D Arm; };
+	const FItem Items[] = {
+		{TEXT("small box"), 10., 10., 1.f, {5., 1.}},
+		{TEXT("box"), 40., 40., 5.f, {20., 10.}},
+		{TEXT("large box"), 80., 80., 70.f, {40., 20.}},
+		{TEXT("plank"), 330., 10., 5.f, {160., 5.}},
+	};
+	// A box in the vertical plane, grabbed at its side and held in place for five seconds.
+	for (const FItem& Item : Items)
+	{
+		for (const float Dt : {1.f / 60.f, 1.f / 30.f})
+		{
+			const FString Case = FString::Printf(TEXT("%s %.0f Hz: "), Item.Name, 1.f / Dt);
+			const double Inertia = Item.MassKg * (FMath::Square(Item.Width) + FMath::Square(Item.Height)) / 12.;
+			const auto Pull = MakePullResponse(Item.MassKg, 1, 10.f, Dt, 100.f, 16.f, EPullModel::TK10, 1.f);
+			const auto Run = [&](bool bHang)
+			{
+				const auto Grip = MakeHangingGrip(FVector(Item.Arm.X, 0., Item.Arm.Y), FVector(Inertia), Item.MassKg, 980., Dt);
+				const double Drag = FMath::Max(0., 1. - (bHang ? HangingAngularDamping : 18.) * Dt);
+				FVector Center(-Item.Arm.X, 0., -Item.Arm.Y), Velocity = FVector::ZeroVector;
+				double Angle = 0., Spin = 0., Furthest = 0.;
+				FVector2D Arm = Item.Arm;
+				for (int32 I = 0; I * Dt < 5.; ++I)
+				{
+					Arm = Item.Arm.GetRotated(FMath::RadiansToDegrees(Angle));
+					const FVector Point = Center + FVector(Arm.X, 0., Arm.Y);
+					const FVector PointVelocity = Velocity + FVector(-Spin * Arm.Y, 0., Spin * Arm.X);
+					const auto Forces = Pull.ResolveForces(-Point, PointVelocity, Velocity, FVector(0., 0., 980.),
+						Item.MassKg, Grip.Leverage, 9000.f * Item.MassKg, bHang ? Grip.Share : 0.);
+					Velocity += ((Forces.AtAnchor + Forces.AtCenter) / Item.MassKg - FVector(0., 0., 980.)) * Dt;
+					Velocity *= 1. - 10. * Dt;
+					Center += Velocity * Dt;
+					Spin = (Spin + (Arm.X * Forces.AtAnchor.Z - Arm.Y * Forces.AtAnchor.X) / Inertia * Dt) * Drag;
+					Angle += Spin * Dt;
+					Furthest = FMath::Max(Furthest, Point.Size());
+				}
+				AddInfo(FString::Printf(TEXT("%shang=%d off vertical %.1f deg, spin %.3f, furthest %.1f cm"), *Case, bHang,
+					FMath::RadiansToDegrees(FMath::Atan2(Arm.X, Arm.Y)), Spin, Furthest));
+				TestTrue(Case + TEXT("The held point stays near the target"), Furthest < 35.);
+				TestTrue(Case + TEXT("Comes to rest"), FMath::Abs(Spin) < 0.05);
+				return FMath::Abs(FMath::RadiansToDegrees(FMath::Atan2(Arm.X, Arm.Y)));
+			};
+			TestTrue(Case + TEXT("Hangs below the held point"), Run(true) < 3.);
+			TestTrue(Case + TEXT("Otherwise keeps its orientation"), Run(false) > 55.);
+		}
+	}
+	const FVector Lift(0., 0., 980.);
+	const auto Response = MakePullResponse(20.f, 2, 10.f, 1.f / 60.f, 100.f, 16.f, EPullModel::TK10, 1.f);
+	const auto Hung = Response.ResolveForces(FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector, Lift, 10.f, 3., 210000.f, 1.);
+	TestTrue(TEXT("Each player carries a share of the weight at the held point"), Hung.AtAnchor.Equals(Lift * 10.) && Hung.AtCenter.IsNearlyZero());
+	const auto Thin = MakeHangingGrip(FVector(15., 1., 0.), FVector(0.3, 75., 75.), 1., 980., 1.f / 30.f);
+	TestTrue(TEXT("A thin item swings no faster than the timestep allows"), Thin.Share > 0. && Thin.Share < 0.2);
+	TestTrue(TEXT("Invalid input hangs nothing"), MakeHangingGrip(FVector(5.), FVector::ZeroVector, 1., 980., 0.016f).Share == 0.);
+
+	// The rule reaches an item that is already held, and leaves with the last grip untouched.
+	auto* Setting = IConsoleManager::Get().FindConsoleVariable(TEXT("Lom.TK.PointPull"));
+	if (!TestNotNull(TEXT("Setting"), Setting)) return false;
+	const int32 Saved = Setting->GetInt();
+	ON_SCOPE_EXIT { Setting->Set(Saved, ECVF_SetByConsole); };
+	const auto Cheat = [this](bool bOn)
+	{
+		FString Reply;
+		TestTrue(TEXT("Cheat"), ALomRagdollTestNPC::RunCheat(nullptr, TEXT("tkpoint"), FString(), bOn, {}, {}, Reply) && !Reply.IsEmpty());
+	};
+	Cheat(false);
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("World"), World)) return false;
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+	const FTransform Spawn(FVector(300, 0, 100));
+	auto* Item = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), Spawn);
+	auto* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (!TestTrue(TEXT("Item"), Item && Cube)) return false;
+	auto* Mesh = Item->GetStaticMeshComponent();
+	Item->SetMobility(EComponentMobility::Movable);
+	Mesh->SetStaticMesh(Cube);
+	Mesh->SetCollisionProfileName(TEXT("PhysicsActor"));
+	Mesh->SetSimulatePhysics(true);
+	Item->SetReplicates(true);
+	Item->SetReplicateMovement(true);
+	if (!Item->HasActorBegunPlay()) Item->DispatchBeginPlay();
+	FLomTKPhysicsProfile Rest, Held;
+	Rest.MassKg = Held.MassKg = 10.f;
+	Rest.LinearDamping = 2.f;
+	Rest.AngularDamping = 5.f;
+	Held.LinearDamping = 10.f;
+	Held.AngularDamping = 18.f;
+	auto* Body = World->SpawnActorDeferred<ALomTelekinesisBody>(ALomTelekinesisBody::StaticClass(),
+		Spawn, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!TestTrue(TEXT("Bound"), Body && Body->BindExternalPickup(Item, Rest, Held, true))) return false;
+	Body->FinishSpawning(Spawn);
+	if (!Body->IsActorInitialized()) Body->PostInitializeComponents();
+	if (!Body->HasActorBegunPlay()) Body->DispatchBeginPlay();
+	auto* Player = World->SpawnActor<APawn>();
+	auto* Controller = World->SpawnActor<APlayerController>();
+	if (!Player || !Controller) return false;
+	Controller->Possess(Player);
+	const FVector Side = Item->GetActorLocation() + FVector(0, 40, 0);
+	TestTrue(TEXT("Grip"), Body->TryGrip(Player, 1, Side, Side));
+	TestTrue(TEXT("Switched off"), !Body->HangsFromGrips() && Mesh->GetAngularDamping() == 18.f);
+	Cheat(true);
+	Body->Tick(1.f / 60.f);
+	TestTrue(TEXT("Applies to a held item"), Body->HangsFromGrips() && Mesh->GetAngularDamping() == HangingAngularDamping);
+	Cheat(false);
+	Body->Tick(1.f / 60.f);
+	TestTrue(TEXT("And back"), !Body->HangsFromGrips() && Mesh->GetAngularDamping() == 18.f);
+	Cheat(true);
+	Body->Tick(1.f / 60.f);
+	const auto Hangs = [&](bool bExpected)
+	{
+		return Body->HangsFromGrips() == bExpected && Mesh->GetAngularDamping() == (bExpected ? HangingAngularDamping : 18.f);
+	};
+	TestTrue(TEXT("Hangs before a turn"), Hangs(true));
+	Body->UpdateGrip(Player, 1, Side, FVector2D(40., 0.));
+	Body->Tick(1.f / 60.f);
+	TestTrue(TEXT("A manual turn ends the hanging"), Hangs(false));
+	auto* Partner = World->SpawnActor<APawn>();
+	auto* PartnerController = World->SpawnActor<APlayerController>();
+	if (!Partner || !PartnerController) return false;
+	PartnerController->Possess(Partner);
+	const FVector Other = Item->GetActorLocation() - FVector(0, 40, 0);
+	TestTrue(TEXT("Partner"), Body->TryGrip(Partner, 1, Other, Other));
+	Body->ReleaseGrip(Player, 1);
+	Body->Tick(1.f / 60.f);
+	TestTrue(TEXT("The turn is kept while anyone still holds the item"), Hangs(false));
+	Body->ReleaseGrip(Partner, 1);
+	TestTrue(TEXT("Second hold"), Body->TryGrip(Player, 2, Side, Side));
+	Body->Tick(1.f / 60.f);
+	TestTrue(TEXT("The next hold hangs again"), Hangs(true));
+	Body->ReleaseGrip(Player, 2);
+	TestEqual(TEXT("A released item rests with its own damping"), Mesh->GetAngularDamping(), 5.f);
 	return true;
 }
 

@@ -320,7 +320,7 @@ namespace LomTKPickupTests
 			return Body->GetGripCount() == Grips && Body->GetMinGrabbers() == 1
 				&& FMath::IsNearlyEqual(Mesh->GetMass(), bHeld ? Item.HeldKg : Item.RestKg, 0.01f)
 				&& FMath::IsNearlyEqual(Mesh->GetLinearDamping(), bHeld ? 10.f : 2.f, 0.01f)
-				&& FMath::IsNearlyEqual(Mesh->GetAngularDamping(), bHeld ? 18.f : 5.f, 0.01f)
+				&& FMath::IsNearlyEqual(Mesh->GetAngularDamping(), !bHeld ? 5.f : Body->HangsFromGrips() ? LomTKCarryRules::HangingAngularDamping : 18.f, 0.01f)
 				&& PresentationMatches(bHeld && !Body->HasAuthority());
 		}
 

@@ -167,12 +167,12 @@ namespace LomTKNetworkPilot
 				PawnResponse = Mesh.GetCollisionResponseToChannel(ECC_Pawn);
 			}
 
-			bool MatchesProfile(const UStaticMeshComponent& Mesh, bool bCart, bool bCarried) const
+			bool MatchesProfile(const UStaticMeshComponent& Mesh, bool bCart, bool bCarried, bool bHanging = false) const
 			{
 				const auto& Profile = bCarried ? CartHeld : CartRest;
 				return FMath::IsNearlyEqual(Mesh.GetMass(), bCart ? Profile.MassKg : 8.f, 0.01f)
 					&& FMath::IsNearlyEqual(Mesh.GetLinearDamping(), bCart ? Profile.LinearDamping : (bCarried ? 10.f : 2.f), 0.01f)
-					&& FMath::IsNearlyEqual(Mesh.GetAngularDamping(), bCart ? Profile.AngularDamping : (bCarried ? 18.f : 5.f), 0.01f);
+					&& FMath::IsNearlyEqual(Mesh.GetAngularDamping(), bCart ? Profile.AngularDamping : (!bCarried ? 5.f : bHanging ? LomTKCarryRules::HangingAngularDamping : 18.f), 0.01f);
 			}
 
 			bool Matches(const ALomTelekinesisBody& Body, int32 Expected, bool bCart = false) const
@@ -187,7 +187,7 @@ namespace LomTKNetworkPilot
 					&& Body.IsShowingVisualMesh() == bProxy && (Body.HasAuthority() || Mesh->IsVisible() != bProxy)
 					&& Mesh->IsGravityEnabled() == (bGravity && !(bProxy && bLift && Body.UsesTK10()))
 					&& Mesh->GetCollisionResponseToChannel(ECC_Pawn) == (bCarried ? ECR_Ignore : PawnResponse)
-					&& MatchesProfile(*Mesh, bCart, bCarried);
+					&& MatchesProfile(*Mesh, bCart, bCarried, Body.HangsFromGrips());
 			}
 		};
 
@@ -208,8 +208,9 @@ namespace LomTKNetworkPilot
 		bool bWatchingAbilityTags = false;
 		FDelegateHandle RotationFrame;
 		TStrongObjectPtr<UInputAction> LookAction;
-		FQuat RotationStart[3], RotationView;
-		double RotationDegrees[3] = {};
+		FQuat RotationStart[3], RotationView, KeptPose[3];
+		double RotationDegrees[3] = {}, KeptDrift[3] = {};
+		bool bKeptPose = false;
 		double CameraDegrees = 0., RotationSince = -1., AltReleasedAt = -1.;
 		int32 InjectedDegrees = 0;
 		bool bAltDown = false, bAltCleared = false;
@@ -475,6 +476,13 @@ namespace LomTKNetworkPilot
 				if (RotationSince < 0.) RotationStart[I] = Pose;
 				const double Angle = FMath::RadiansToDegrees(RotationStart[I].AngularDistance(Pose));
 				RotationDegrees[I] = FMath::Max(RotationDegrees[I], Angle);
+				// Once the turn has settled, the item must keep it until it is released.
+				if (AltReleasedAt >= 0. && Now - AltReleasedAt > .8)
+				{
+					if (!bKeptPose) KeptPose[I] = Pose;
+					KeptDrift[I] = FMath::Max(KeptDrift[I], FMath::RadiansToDegrees(KeptPose[I].AngularDistance(Pose)));
+					if (I == 2) bKeptPose = true;
+				}
 			}
 			if (RotationSince < 0.) RotationSince = Now;
 			if (!bAltDown) { bAltCleared |= !bRotating; return; }
@@ -576,9 +584,9 @@ namespace LomTKNetworkPilot
 				UE_LOG(LogTemp, Display, TEXT("JellyTK legacy pull serverCm=%.1f clientCm=%.1f cart=%d turns=%d"),
 					LegacyPull[0], LegacyPull[1], bCart, LegacyTurns);
 			if (bAbilityTrial)
-				UE_LOG(LogTemp, Display, TEXT("JellyTK rotation %s player=%d input=%d server=%.1f copies=%.1f/%.1f camera=%.2f altCleared=%d frames=%d key=%d flag=%d"),
+				UE_LOG(LogTemp, Display, TEXT("JellyTK rotation %s player=%d input=%d server=%.1f copies=%.1f/%.1f drift=%.1f/%.1f/%.1f camera=%.2f altCleared=%d frames=%d key=%d flag=%d"),
 					Failure ? TEXT("failed") : TEXT("ok"), TestPlayer, InjectedDegrees, RotationDegrees[0],
-					RotationDegrees[1], RotationDegrees[2], CameraDegrees, bAltCleared, RotationFrames, bObservedAltKey, bObservedAltFlag);
+					RotationDegrees[1], RotationDegrees[2], KeptDrift[0], KeptDrift[1], KeptDrift[2], CameraDegrees, bAltCleared, RotationFrames, bObservedAltKey, bObservedAltFlag);
 			if (bRightDown) RightMouse(false);
 			for (int32 I = 0; I < 2; ++I) Release(I);
 			// Destroy only the test's own actors, never the rest of the cart contents.
@@ -1170,6 +1178,9 @@ namespace LomTKNetworkPilot
 						if (CameraDegrees > 1.) return Finish(TEXT("rotation moved the camera"));
 						for (double Angle : RotationDegrees)
 							if (Angle < 12.) return Finish(TEXT("insufficient held rotation on one or more peers"));
+						if (!bKeptPose) return Finish(TEXT("the kept orientation was not sampled"));
+						for (double Drift : KeptDrift)
+							if (Drift > 6.) return Finish(TEXT("the item did not keep the turn"));
 						StopRotationProbe();
 					}
 				}

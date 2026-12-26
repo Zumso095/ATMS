@@ -134,11 +134,12 @@ void ALomTK01GameMode::ResetTrial(bool bPredictive)
 	}
 }
 
-ALomRagdollTestNPC* ALomTK01GameMode::SpawnRagdoll(const FVector& Location)
+ALomRagdollTestNPC* ALomTK01GameMode::SpawnRagdoll(const FVector& Location, UClass* Class)
 {
 	if (IsValid(TrialRagdoll)) TrialRagdoll->Destroy();
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	TrialRagdoll = GetWorld()->SpawnActor<ALomRagdollTestNPC>(Location, FRotator::ZeroRotator, Params);
+	TrialRagdoll = GetWorld()->SpawnActor<ALomRagdollTestNPC>(
+		Class ? Class : ALomRagdollTestNPC::StaticClass(), Location, FRotator::ZeroRotator, Params);
 	return TrialRagdoll;
 }

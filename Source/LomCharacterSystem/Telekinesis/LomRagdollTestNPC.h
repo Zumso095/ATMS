@@ -19,9 +19,14 @@ public:
 	ULomRagdollSyncComponent* GetRagdoll() const { return Ragdoll; }
 	void SetWakeTimes(float Down, float Up) { WakeSeconds = Down; AwakeSeconds = Up; }
 
-	/** Server commands for the Jelly cheat console: "npc" spawns a ragdoll, "npcwake 0/1" toggles waking. */
+	/**
+	 * Server commands for the Jelly cheat console: "npc" spawns PersonClass, "npc cow" spawns CowClass,
+	 * "npcwake 0/1" toggles waking and "npcsolo 0/1" lets one player carry ragdolls.
+	 * "tkpoint 0/1" makes the items of all players hang from the point where they are held.
+	 */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Cheats")
-	static bool RunCheat(APawn* Player, const FString& Name, bool bOn, FString& Reply);
+	static bool RunCheat(APawn* Player, const FString& Name, const FString& Argument, bool bOn,
+		TSoftClassPtr<ALomRagdollTestNPC> PersonClass, TSoftClassPtr<ALomRagdollTestNPC> CowClass, FString& Reply);
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 protected:

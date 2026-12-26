@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Telekinesis/LomTKCarryRules.h"
 #include "Telekinesis/LomTKMotionProbe.h"
 #include "LomTelekinesisBody.generated.h"
 
@@ -146,7 +147,16 @@ public:
 	const TArray<TObjectPtr<APawn>>& GetHolders() const { return Holders; }
 	/** Whether the current grips can carry the body, rather than only strain at it. */
 	bool HasLiftSupport() const { return PresentationCount() >= LiftRequirement(); }
+	/** Lifted, but heavier than its holders can carry with ease. */
+	bool IsOverloaded() const
+	{
+		return WeightFeel > 0.f && Trial.Held.MassKg > LomTKCarryRules::ComfortKgPerPlayer * FMath::Max(1, PresentationCount());
+	}
 	const ULomTKBeamComponent* GetBeams() const { return Beams; }
+	/** Whether the item hangs from the points where it is held. A manual turn ends that until everyone lets go. */
+	bool HangsFromGrips() const { return bPointPull && !bKeepsTurn; }
+	/** Server rule for every player and item, see Lom.TK.PointPull. */
+	static void SetPointPull(bool bEnabled);
 
 	UFUNCTION(BlueprintPure, Category = "Telekinesis")
 	int32 GetMinGrabbers() const { return MinGrabbers; }
@@ -323,10 +333,34 @@ private:
 	UPROPERTY(Replicated)
 	bool bSoftSpring = false;
 
+	/** Zero for carts, test bodies and the old response. Same rule as bSoftSpring. */
+	UPROPERTY(Replicated)
+	float WeightFeel = 0.f;
+
+	/** The weight hangs from the grips instead of the centre of mass. A rule of the whole game set by the
+	 *  server, which also applies to items already held. Never for carts, test bodies and ragdolls. */
+	UPROPERTY(ReplicatedUsing = OnRep_PointPull)
+	bool bPointPull = false;
+
+	/** A player has turned the item during this hold. Instead of sagging again it keeps that orientation. */
+	UPROPERTY(ReplicatedUsing = OnRep_PointPull)
+	bool bKeepsTurn = false;
+
+	UFUNCTION()
+	void OnRep_PointPull();
+	void RefreshPointPull();
+	float HeldAngularDamping() const;
+	LomTKCarryRules::FHangingGrip HangAt(const FVector& Anchor, float DeltaSeconds) const;
+	void SwingReplica(float DeltaSeconds);
+
 	FQuat HoldRotation = FQuat::Identity;
 	void KeepOrientation(const FQuat& Current, float DeltaSeconds, float Scale);
-	/** The soft spring carries a single holder's item by its centre of mass, so pulling never spins it. */
-	bool PullsThroughCenter(int32 HolderCount) const { return bSoftSpring && !bCanRoll && HolderCount == 1; }
+	/** A single holder's item is carried by its centre of mass, so pulling never spins it: always with the
+	 *  soft spring, and after a manual turn when items otherwise hang from the grip. */
+	bool PullsThroughCenter(int32 HolderCount) const
+	{
+		return (bPointPull ? bKeepsTurn : bSoftSpring) && !bCanRoll && HolderCount == 1;
+	}
 
 	FQuat TurnGoal = FQuat::Identity;
 	double LastTurnTime = 0.;

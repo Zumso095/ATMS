@@ -36,7 +36,7 @@ public:
 	ALomTK01GameMode();
 	void ResetTrial(bool bPredictive);
 	/** Replaces the previous test ragdoll. It is optional, and ResetTrial removes it. */
-	ALomRagdollTestNPC* SpawnRagdoll(const FVector& Location = FVector(20, -250, 110));
+	ALomRagdollTestNPC* SpawnRagdoll(const FVector& Location = FVector(20, -250, 110), UClass* Class = nullptr);
 
 protected:
 	virtual void BeginPlay() override;

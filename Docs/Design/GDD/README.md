@@ -32,7 +32,7 @@
 | Квота ДНК и награда | [raschet-kvoty](docs/raschet-kvoty-na-uroven-dlya-dnav2.md) | 4, 5, 6, 7 | Спавн (считать после его окончания), смерть, квесты | [Quests](../../AI/Systems/Quests.md), [DNA](../../AI/Systems/DNA.md) |
 | Рычаг, зона эвакуации, итог миссии | [zavershenie-missii](docs/zavershenie-missii.md) | 3, 4, 26, 39 | Квота, смерть, сохранения, саморес | [Аудит, RUN-01](../../AI/ArchitectureAudit.md) |
 | Сохранения и хранилище | [sistema-sohraneniy](docs/sistema-sohraneniy.md) | 10, 35 | Итог миссии, прокачка, магазин | — |
-| Прокачка, магазин, экран результатов | [progressiya-v1](docs/progressiya-v1.md) | 8, 9, 10, 32, 35 | Сохранения, все способности и гаджеты | — |
+| Прокачка, магазин, экран результатов | [progressiya-v1](docs/progressiya-v1.md) | 8, 9, 10, 32, 35, 42, 43 | Сохранения, все способности и гаджеты | — |
 
 ### Предметы
 
@@ -43,7 +43,7 @@
 | Заражённые и употребляемые предметы | [konsyumably-i-proklyatye-predmety](docs/konsyumably-i-proklyatye-predmety.md) | 7, 30, 34 | ДНК, телекинез, атрибуты игрока | — |
 | Ящики | [yaschiki](docs/yaschiki.md) | 26, 27 | Телекинез, спавн, сканер | [Items](../../AI/Systems/Items.md) (похожая тележка) |
 | Слот гаджета | [izmenenie-sistemy-inventarya-v1](docs/izmenenie-sistemy-inventarya-v1.md) | 9 | Магазин, прокачка (лимиты) | [Inventory](../../AI/Systems/Inventory.md) |
-| Слот расходника | [slot-rashodnika](docs/slot-rashodnika.md) | 22 | Инвентарь, хранилище | [Inventory](../../AI/Systems/Inventory.md) |
+| Слот расходника | [slot-rashodnika](docs/slot-rashodnika.md) | 22, 37, 43 | Инвентарь, хранилище | [Inventory](../../AI/Systems/Inventory.md) |
 
 ### Игрок
 
@@ -52,12 +52,12 @@
 | Движение и выносливость | [dvizhenie-personazha-igroka](docs/dvizhenie-personazha-igroka.md) | 24 | Шум, телекинез | — |
 | Лестницы и зиплайны | [rasshirennoe-dvizhenie](docs/rasshirennoe-dvizhenie.md) | — | Движение, телекинез | — |
 | Здоровье | [sistema-zdorovya](docs/sistema-zdorovya.md) | 1 | Смерть, расходники | [GAS](../../AI/Systems/GAS.md) |
-| Воскрешение | [voskreshenie-soyuznika](docs/voskreshenie-soyuznika.md) | 1, 31, 39 | Здоровье, награда, саморес, исцеляющий луч | [Revive](../../AI/Systems/Revive.md) |
+| Воскрешение | [voskreshenie-soyuznika](docs/voskreshenie-soyuznika.md) | 1, 31, 39–41 | Здоровье, награда, саморес, исцеляющий луч | [Revive](../../AI/Systems/Revive.md) |
 | ~~Захват и тюрьма~~ **отменено 24.12.2026** | [gulag-v2](docs/gulag-v2.md) | 2, 3, 28, 29 | Не делаем. Хватают только собаки, см. «Животные и люди» | — |
 | ~~Подвал~~ **отменено 24.12.2026** | [gulag](docs/gulag.md) | 1, 2 | Не делаем | — |
 | Ментальная энергия, невидимость | [mentalnaya-energiya](docs/mentalnaya-energiya-i-sposobnosti-personazha.md) | 19 | Телекинез, все способности на Q | [GAS](../../AI/Systems/GAS.md) |
 | Телекинез | [telekinez](docs/telekinez.md) | 24, 27 | Энергия, масса предметов, шум | [Telekinesis](../../AI/Systems/Telekinesis.md), [TK01](../../AI/Systems/TK01.md) |
-| Способности и гаджеты | [gadzhety-i-sposobnosti](docs/gadzhety-i-sposobnosti.md) | 19–22, 37–39 | Энергия, инвентарь, прокачка, смерть, ИИ, замки и ловушки | [Thermal](../../AI/Systems/Thermal.md), [DNA](../../AI/Systems/DNA.md) |
+| Способности и гаджеты | [gadzhety-i-sposobnosti](docs/gadzhety-i-sposobnosti.md) | 19–22, 37–43 | Энергия, инвентарь, прокачка, смерть, ИИ, замки и ловушки | [Thermal](../../AI/Systems/Thermal.md), [DNA](../../AI/Systems/DNA.md) |
 
 ### ИИ, шум и скрытность
 

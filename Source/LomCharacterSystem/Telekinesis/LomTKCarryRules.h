@@ -6,6 +6,10 @@ namespace LomTKCarryRules
 {
 	constexpr double CapacityKgPerPlayer = 40.0;
 
+	/** Load per player up to which an item is pulled at full strength. Beyond it the strength of a
+	 *  player is a fixed force, so carriers add up: twice the players pull twice as hard. */
+	constexpr double ComfortKgPerPlayer = 20.0;
+
 	/** Invalid or unrepresentable loads require an unreachable quorum. */
 	LOMCHARACTERSYSTEM_API int32 RequiredGrabbers(float MassKg);
 
@@ -30,6 +34,23 @@ namespace LomTKCarryRules
 		FVector AtCenter = FVector::ZeroVector;
 	};
 
+	/** Rigid body seen from a grip point that carries the weight, for one simulation step. */
+	struct FHangingGrip
+	{
+		/** Upper bound of the rotational share of the acceleration at the point, m*r^2/I. */
+		double Leverage = -1.;
+		/** Part of the support that acts at the point. The rest stays at the centre of mass. */
+		double Share = 0.;
+	};
+
+	/** ArmCm runs from the centre of mass to the grip along the principal axes. The share only drops
+	 *  below one for small or thin bodies that would swing faster than the timestep can follow. */
+	LOMCHARACTERSYSTEM_API FHangingGrip MakeHangingGrip(const FVector& ArmCm, const FVector& Inertia,
+		double MassKg, double GravityCmPerSec2, float DeltaSeconds);
+
+	/** Highest angular damping of a body hanging from its grips. The items' own 18 would hide the swing. */
+	constexpr float HangingAngularDamping = 6.f;
+
 	/** Shared by all grips for one simulation step. Spring gains include the timestep correction. */
 	struct LOMCHARACTERSYSTEM_API FPullResponse
 	{
@@ -43,16 +64,31 @@ namespace LomTKCarryRules
 		float BrakeRate = 0.f;
 		/** Distance over which the spring eases off near the target, or zero for a constant stiffness. */
 		float EaseCm = 0.f;
+		/** Highest target speed of an overloaded player in cm/s, or zero for no limit. */
+		float SpeedLimit = 0.f;
+		/** Time a client keeps predicting after the aim stops. A slower spring needs longer to arrive. */
+		float SettleSeconds = 0.65f;
+
+		/** Speed at which the target follows the aim, in cm/s. */
+		float TargetSpeed(float BaseSpeed) const
+		{
+			const float Speed = BaseSpeed * SpeedScale;
+			return SpeedLimit > 0.f ? FMath::Min(Speed, SpeedLimit) : Speed;
+		}
 
 		/** Bounded anchor acceleration in cm/s^2, excluding gravity support and damping compensation. */
 		FVector Acceleration(const FVector& ErrorCm, const FVector& PointVelocity) const;
 
-		/** TK10 separates lift from torque. Leverage bounds the rotational acceleration at the anchor. */
+		/** TK10 separates lift from torque. Leverage bounds the rotational acceleration at the anchor.
+		 *  HangShare moves that part of the support from the centre of mass to the anchor. */
 		FGripForces ResolveForces(const FVector& ErrorCm, const FVector& PointVelocity, const FVector& CenterVelocity,
-			const FVector& Lift, float MassShare, double Leverage, float ForceLimit) const;
+			const FVector& Lift, float MassShare, double Leverage, float ForceLimit, double HangShare = 0.) const;
 	};
 
-	/** Use the held mass and actual mesh damping after checking the carrying quorum. */
+	/** Use the held mass and actual mesh damping after checking the carrying quorum.
+	 *  WeightFeel 0..1 makes loads above 1 kg per player slower and enables the strength limit
+	 *  above ComfortKgPerPlayer. Zero keeps the original response. TK10 and Soft only. */
 	LOMCHARACTERSYSTEM_API FPullResponse MakePullResponse(float MassKg, int32 ActiveGrips, float LinearDamping,
-		float DeltaSeconds, float StiffnessPerKg, float DampingPerKg, EPullModel Model = EPullModel::TK09);
+		float DeltaSeconds, float StiffnessPerKg, float DampingPerKg, EPullModel Model = EPullModel::TK09,
+		float WeightFeel = 0.f);
 }

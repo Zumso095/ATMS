@@ -9,6 +9,8 @@
 #include "HAL/IConsoleManager.h"
 #include "Net/UnrealNetwork.h"
 #include "Telekinesis/LomRagdollSyncComponent.h"
+#include "Telekinesis/LomRagdollTKBody.h"
+#include "Telekinesis/LomTelekinesisBody.h"
 #include "TimerManager.h"
 
 namespace
@@ -78,7 +80,8 @@ void ALomRagdollTestNPC::UpdateWake()
 	else if (StateSeconds >= WakeSeconds && Ragdoll->StopRagdoll()) StateSeconds = 0.f;
 }
 
-bool ALomRagdollTestNPC::RunCheat(APawn* Player, const FString& Name, bool bOn, FString& Reply)
+bool ALomRagdollTestNPC::RunCheat(APawn* Player, const FString& Name, const FString& Argument, bool bOn,
+	TSoftClassPtr<ALomRagdollTestNPC> PersonClass, TSoftClassPtr<ALomRagdollTestNPC> CowClass, FString& Reply)
 {
 	if (Name == TEXT("npcwake"))
 	{
@@ -86,10 +89,34 @@ bool ALomRagdollTestNPC::RunCheat(APawn* Player, const FString& Name, bool bOn, 
 		Reply = bOn ? TEXT("npcwake: ON, test NPCs stand up every 30 s") : TEXT("npcwake: OFF");
 		return true;
 	}
-	if (Name != TEXT("npc")) return false;
+	if (Name == TEXT("tkpoint"))
+	{
+		ALomTelekinesisBody::SetPointPull(bOn);
+		Reply = bOn ? TEXT("tkpoint: ON for all players, items hang from the point where they are held") : TEXT("tkpoint: OFF");
+		return true;
+	}
+	if (Name != TEXT("npc") && Name != TEXT("npcsolo")) return false;
 	if (!IsValid(Player) || !Player->HasAuthority())
 	{
-		Reply = TEXT("npc: no character");
+		Reply = Name + TEXT(": no character");
+		return true;
+	}
+	if (Name == TEXT("npcsolo"))
+	{
+		ALomRagdollTKBody::SetSolo(Player->GetWorld(), bOn);
+		Reply = bOn ? TEXT("npcsolo: ON, one player can carry a ragdoll") : TEXT("npcsolo: OFF");
+		return true;
+	}
+	const bool bCow = Argument.Equals(TEXT("cow"), ESearchCase::IgnoreCase);
+	if (!bCow && !Argument.IsEmpty())
+	{
+		Reply = FString::Printf(TEXT("npc: unknown body '%s', use npc or npc cow"), *Argument);
+		return true;
+	}
+	UClass* Class = (bCow ? CowClass : PersonClass).LoadSynchronous();
+	if (!Class)
+	{
+		Reply = TEXT("npc: the body class is not set or not in this build");
 		return true;
 	}
 	const FVector Eye = Player->GetPawnViewLocation();
@@ -101,11 +128,11 @@ bool ALomRagdollTestNPC::RunCheat(APawn* Player, const FString& Name, bool bOn, 
 		Location = Hit.ImpactPoint - Forward * 50.;
 	if (Player->GetWorld()->LineTraceSingleByChannel(Hit, Location, Location - FVector(0, 0, 500.), ECC_Pawn, Query))
 		Location = Hit.ImpactPoint;
-	Location.Z += GetDefault<ALomRagdollTestNPC>()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 5.;
+	Location.Z += GetDefault<ALomRagdollTestNPC>(Class)->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 5.;
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
-	const bool bSpawned = Player->GetWorld()->SpawnActor<ALomRagdollTestNPC>(Location,
+	const bool bSpawned = Player->GetWorld()->SpawnActor<ALomRagdollTestNPC>(Class, Location,
 		FRotator(0., Player->GetControlRotation().Yaw + 180., 0.), Params) != nullptr;
-	Reply = bSpawned ? TEXT("npc: spawned, two players can carry it") : TEXT("npc: spawn failed");
+	Reply = bSpawned ? TEXT("npc: spawned. One player carries it only after npcsolo 1") : TEXT("npc: spawn failed");
 	return true;
 }

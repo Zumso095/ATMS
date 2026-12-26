@@ -38,8 +38,9 @@
 `Exec` делит строку по `;` и для каждой части вызывает `RunCommand`.
 
 **Где выполняется команда.** `RunCommand` смотрит имя команды:
-- Серверные команды: `immortal stamina mana dna ammo quest item tpat moveat enemy ai kill`.
+- Серверные команды: `immortal stamina mana dna ammo quest item tpat moveat enemy ai kill npc npcwake npcsolo tkpoint`.
   - `stamina`, `mana` и `kill` обрабатывает `ExtraServerCmd`. Он вызывается первым в `RunWorldServer`, и если команда не его, выполнение идёт дальше по старой цепочке. Новые серверные команды удобно добавлять туда же, не переписывая большой `RunServerCommand`.
+  - `npc`, `npcwake`, `npcsolo` и `tkpoint` выполняет C++ `ALomRagdollTestNPC::RunCheat`, его вызывает последняя ветка `ExtraServerCmd`. Для новой команды там достаточно C++, имени в списке внутри `RunCommand` и строки в справке.
   - На хосте они идут сразу в `RunServerCommand`.
   - На клиенте уходят через RPC `ServerRunCheat`. RPC-события созданы вручную, через MCP такие делать нельзя.
 - Остальные выполняются локально: `RunLocalCommand` → `RunCamCommand` → `RunWorldLocal`. Если команда не распознана, она уходит в консоль движка.
@@ -67,9 +68,9 @@
 
 `QuestCmd` разбирает аргумент: `all` → `CompleteAllQuests`, `side` → `CompleteSideQuests`, иначе ключ или номер → `QuestIndexOf` → `CompleteQuest`. Список квестов реплицируется, поэтому подсказка работает и у клиента. Строки с `;` не подсказываются. Enter выполняет команду с выбранным вариантом.
 
-## Команды (на 2026-12-24)
+## Команды (на 2026-12-25)
 
-`help`, `ui 0/1`, `fov`, `fly [0/1]`, `speed`, `logs 0/1`, `items`, `item <name>`, `kill` (убивает своего персонажа, при включённом `immortal` не действует), `immortal 0/1`, `stamina 0/1`, `mana 0/1`, `ammo <n>`, `tp`, `dna <human|mammal|bird|plant|unknown|all> <n>`, `quests`, `quest main/side1..3/side/all/<n>`, `slomo [x]`, `freeze 0/1`, `smooth <n>`, `dof <cm> [fstop]` / `dof 0`, `exposure <bias>/off`, `mark <n>`, `goto <n>`, `names 0/1`, `hands 0/1`, `enemies`, `enemy [hunter]`, `move [hunterN]`, `ai 0/1`, `music 0/1`, `gfx cinematic/epic`.
+`help`, `ui 0/1`, `fov`, `fly [0/1]`, `speed`, `logs 0/1`, `items`, `item <name>`, `kill` (убивает своего персонажа, при включённом `immortal` не действует), `immortal 0/1`, `stamina 0/1`, `mana 0/1`, `ammo <n>`, `tp`, `dna <human|mammal|bird|plant|unknown|all> <n>`, `quests`, `quest main/side1..3/side/all/<n>`, `slomo [x]`, `freeze 0/1`, `smooth <n>`, `dof <cm> [fstop]` / `dof 0`, `exposure <bias>/off`, `mark <n>`, `goto <n>`, `names 0/1`, `hands 0/1`, `enemies`, `enemy [hunter]`, `move [hunterN]`, `ai 0/1`, `npc`, `npc cow`, `npcwake 0/1`, `npcsolo 0/1`, `tkpoint 0/1` ([предметы висят на точке захвата](TK01.md#тяга-за-точку), правило для всех игроков, по умолчанию включено), `music 0/1`, `gfx cinematic/epic`.
 
 ## Как добавить предметы в список спавна
 

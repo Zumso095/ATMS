@@ -152,6 +152,7 @@ namespace LomRagdollTests
 		TWeakObjectPtr<ALomTK01GameMode> Mode;
 		TArray<TWeakObjectPtr<APlayerController>> Clients;
 		TWeakObjectPtr<ALomRagdollTestNPC> NPC;
+		TStrongObjectPtr<UClass> Class;
 		FDelegateHandle Frame;
 		/** The frame delegate is weak, so a running trial owns itself until Stop. */
 		TSharedPtr<FTrial> Self;
@@ -163,6 +164,8 @@ namespace LomRagdollTests
 		int64 StageBytes = 0;
 		bool bWalk = false;
 		double AloneZ = 0.;
+		/** Height of the root body on the floor. A lying cow is thicker than a person. */
+		double RestZ = 0.;
 		bool bFailed = false;
 		int32 SavedWake = 1;
 
@@ -411,15 +414,18 @@ namespace LomRagdollTests
 				bFailed = true;
 				return Finish();
 			}
-			NPC = Mode->SpawnRagdoll(FVector(-60, 0, 110));
+			NPC = Mode->SpawnRagdoll(FVector(-60, 0, 110), Class.Get());
 			Self = AsShared();
 			Frame = FCoreDelegates::OnEndFrame.AddSP(AsShared(), &FTrial::Tick);
 			Go(TEXT("fall"), 10., [this] { return Now() - StageStart > 1. && AllResting(); }, [this]
 			{
 				CheckRest(TEXT("after fall"));
+				RestZ = RootZ();
 				Quiet();
 			});
 		}
+
+		double RootZ() const { return NPC->GetRagdoll()->GetBodyTransform(0).GetLocation().Z; }
 
 		void Quiet()
 		{
@@ -479,10 +485,9 @@ namespace LomRagdollTests
 					Go(TEXT("pull limb"), 3., [this] { return Now() - StageStart > 1.5; }, [this]
 					{
 						const double LimbZ = Handle()->GetGripLocation(0).Z;
-						const double RootZ = NPC->GetRagdoll()->GetBodyTransform(0).GetLocation().Z;
-						UE_LOG(LogTemp, Display, TEXT("Ragdoll limb before=%.1f after=%.1f rootZ=%.1f"), AloneZ, LimbZ, RootZ);
+						UE_LOG(LogTemp, Display, TEXT("Ragdoll limb before=%.1f after=%.1f rootZ=%.1f"), AloneZ, LimbZ, RootZ());
 						Check(TEXT("one player raises a limb"), LimbZ > AloneZ + 15.);
-						Check(TEXT("the body stays down"), RootZ < 50.);
+						Check(TEXT("the body stays down"), RootZ() < RestZ + 30.);
 						Check(TEXT("both clients see one beam and the glow"), AllShow(1));
 						Hand(0)->EndGrip();
 						Go(TEXT("drop limb"), 10., [this] { return Now() - StageStart > .5 && AllResting(); }, [this]
@@ -496,10 +501,19 @@ namespace LomRagdollTests
 			});
 		}
 
+		void CheckMass(const TCHAR* When)
+		{
+			const ULomRagdollSyncComponent* Ragdoll = NPC->GetRagdoll();
+			UE_LOG(LogTemp, Display, TEXT("Ragdoll mass %s: bodies=%.2f setting=%.2f"), When, Ragdoll->GetMesh()->GetMass(), Ragdoll->GetCarryMass());
+			Check(TEXT("the bodies weigh what the component says"), Ragdoll->GetCarryMass() > 0.f
+				&& FMath::IsNearlyEqual(Ragdoll->GetMesh()->GetMass(), Ragdoll->GetCarryMass(), 0.1f));
+		}
+
 		void GrabAlone()
 		{
 			const ALomRagdollTKBody* Body = Handle();
 			Check(TEXT("two players are required"), Body && Body->GetMinGrabbers() == 2);
+			CheckMass(TEXT("after falling"));
 			const bool bBegan = Hand(0)->BeginGrip();
 			Check(TEXT("first client can grab the ragdoll"), bBegan);
 			if (!Body || !bBegan) return Finish();
@@ -512,7 +526,7 @@ namespace LomRagdollTests
 					Check(TEXT("one player pulls at it"), Handle() && Handle()->GetLastStrainCount() == 1);
 					UE_LOG(LogTemp, Display, TEXT("Ragdoll alone rootZ=%.1f gripZ=%.1f before=%.1f"),
 						NPC->GetRagdoll()->GetBodyTransform(0).GetLocation().Z, Handle() ? Handle()->GetGripLocation(0).Z : 0., AloneZ);
-					Check(TEXT("one player cannot lift it"), NPC->GetRagdoll()->GetBodyTransform(0).GetLocation().Z < 50.);
+					Check(TEXT("one player cannot lift it"), RootZ() < RestZ + 30.);
 					Aim(1, Points(Find(Clients[1]->GetWorld()))[0]);
 					Go(TEXT("aim second"), 2., [this] { return Now() - StageStart > .4; }, [this]
 					{
@@ -542,9 +556,11 @@ namespace LomRagdollTests
 			{
 				bWalk = true;
 				for (const auto& Client : Clients) Client->SetControlRotation(FRotator::ZeroRotator);
-				Go(TEXT("carry through opening"), 8., [this]
+				// The opening is made for a person. A longer body must be turned to fit, so carry it up to there.
+				const double GoalX = Class ? 250. : 640.;
+				Go(TEXT("carry through opening"), 8., [this, GoalX]
 				{
-					return NPC->GetRagdoll()->GetBodyTransform(0).GetLocation().X > 640.;
+					return NPC->GetRagdoll()->GetBodyTransform(0).GetLocation().X > GoalX;
 				}, [this] { Drop(); });
 			});
 		}
@@ -574,7 +590,7 @@ namespace LomRagdollTests
 		void Reset(TFunction<void()> Continue)
 		{
 			PlacePlayers();
-			NPC = Mode->SpawnRagdoll(FVector(-60, 0, 110));
+			NPC = Mode->SpawnRagdoll(FVector(-60, 0, 110), Class.Get());
 			Go(TEXT("new body"), 10., [this] { return Now() - StageStart > 1. && AllResting(); },
 				[this, Continue = MoveTemp(Continue)] { GrabBoth(Continue); });
 		}
@@ -625,6 +641,8 @@ namespace LomRagdollTests
 				Go(TEXT("fall again"), 15., [this] { return NPC->GetRagdoll()->IsRagdoll() && AllResting(); }, [this]
 				{
 					CheckRest(TEXT("after waking"));
+					// The scale must not add up when the same bodies start again.
+					CheckMass(TEXT("after waking"));
 					Go(TEXT("stay down"), 4., [this] { return Now() - StageStart > 3.; }, [this]
 					{
 						Check(TEXT("no waking while switched off"), NPC->GetRagdoll()->IsRagdoll());
@@ -656,9 +674,18 @@ namespace LomRagdollTests
 		}
 	};
 
-	static void RunTrial()
+	static void RunTrial(const TArray<FString>& Args)
 	{
 		TSharedRef<FTrial> Trial = MakeShared<FTrial>();
+		if (!Args.IsEmpty())
+		{
+			Trial->Class = TStrongObjectPtr<UClass>(LoadClass<ALomRagdollTestNPC>(nullptr, *Args[0]));
+			if (!Trial->Class)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("Ragdoll trial needs a test NPC class, not %s"), *Args[0]);
+				return;
+			}
+		}
 		for (const FWorldContext& Context : GEngine->GetWorldContexts())
 		{
 			UWorld* World = Context.World();
@@ -678,8 +705,8 @@ namespace LomRagdollTests
 	}
 
 	static FAutoConsoleCommand TrialCommand(TEXT("Lom.TK01.RagdollTrial"),
-		TEXT("Carry a replicated ragdoll through the opening with two PIE clients, then push, wake and throw it"),
-		FConsoleCommandDelegate::CreateStatic(&RunTrial));
+		TEXT("Carry a replicated ragdoll through the opening with two PIE clients, then push, wake and throw it. Optional: class path of another test NPC"),
+		FConsoleCommandWithArgsDelegate::CreateStatic(&RunTrial));
 }
 
 #endif

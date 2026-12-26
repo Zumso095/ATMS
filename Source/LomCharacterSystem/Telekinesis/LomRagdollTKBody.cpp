@@ -3,7 +3,9 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
+#include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInterface.h"
 #include "Net/UnrealNetwork.h"
 #include "PhysicsEngine/BodyInstance.h"
@@ -13,6 +15,9 @@
 
 namespace
 {
+	TAutoConsoleVariable<int32> CVarRagdollSolo(TEXT("Lom.Ragdoll.Solo"), 0,
+		TEXT("One player can carry any ragdoll. Read by the server, change it with the npcsolo cheat"), ECVF_Cheat);
+
 	// Same limits as the rigid telekinesis body.
 	constexpr double RagdollGripTimeout = 0.35;
 	constexpr double RagdollReachCm = 700.;
@@ -52,11 +57,29 @@ ALomRagdollTKBody* ALomRagdollTKBody::SpawnFor(AActor* InTarget)
 		nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	if (!Body) return nullptr;
 	Body->Target = InTarget;
-	const USkeletalMeshComponent* Mesh = InTarget->FindComponentByClass<ULomRagdollSyncComponent>()->GetMesh();
-	Body->MinGrabbers = LomTKCarryRules::RequiredGrabbers(
-		Body->LiftMassKg > 0.f || !Mesh ? Body->LiftMassKg : Mesh->GetMass());
+	Body->UpdateQuorum();
 	Body->FinishSpawning(Transform);
 	return Body;
+}
+
+void ALomRagdollTKBody::UpdateQuorum()
+{
+	const ULomRagdollSyncComponent* Ragdoll = GetRagdoll();
+	if (!Ragdoll) return;
+	MinGrabbers = CVarRagdollSolo.GetValueOnGameThread() ? 1
+		: LomTKCarryRules::RequiredGrabbers(Ragdoll->GetCarryMass());
+}
+
+void ALomRagdollTKBody::SetSolo(const UWorld* World, bool bSolo)
+{
+	CVarRagdollSolo->Set(bSolo ? 1 : 0, ECVF_SetByConsole);
+	for (TActorIterator<ALomRagdollTKBody> It(World); It; ++It)
+	{
+		if (!It->HasAuthority()) continue;
+		It->UpdateQuorum();
+		// A present holder starts or stops lifting at once.
+		It->PublishBoneGrips();
+	}
 }
 
 ULomRagdollSyncComponent* ALomRagdollTKBody::GetRagdoll() const

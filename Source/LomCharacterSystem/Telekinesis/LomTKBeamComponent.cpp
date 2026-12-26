@@ -110,7 +110,7 @@ void ULomTKBeamComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 		SetComponentTickEnabled(false);
 		return;
 	}
-	const bool bStrained = !Body->HasLiftSupport();
+	const bool bStrained = !Body->HasLiftSupport() || Body->IsOverloaded();
 	for (int32 I = 0; I < Holders.Num(); ++I)
 	{
 		// A holder outside this client's relevancy resolves later, together with its beam.

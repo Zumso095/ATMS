@@ -22,6 +22,8 @@ public:
 	static ALomRagdollTKBody* SpawnFor(AActor* Target);
 
 	ULomRagdollSyncComponent* GetRagdoll() const;
+	/** Testing alone: every ragdoll in the world, present and future, needs one carrier. Server only. */
+	static void SetSolo(const UWorld* World, bool bSolo);
 
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
@@ -51,10 +53,6 @@ protected:
 	virtual void OnRep_Grips() override { RefreshGripEffects(); }
 	virtual void SetGripGlow(bool bGlow) override;
 	virtual void RefreshVisualMesh() override {}
-
-	/** Weight for the carrying quorum, 40 kg per player. Zero uses the mass of the ragdoll. */
-	UPROPERTY(EditDefaultsOnly, Category="Telekinesis", meta=(ClampMin="0", Units="kg"))
-	float LiftMassKg = 0.f;
 
 	UPROPERTY(EditDefaultsOnly, Category="Telekinesis", meta=(ClampMin="0"))
 	float Stiffness = 80.f;
@@ -95,6 +93,7 @@ private:
 		FSimpleDelegate OnThrown;
 	};
 
+	void UpdateQuorum();
 	int32 FindBoneGrip(const APawn* Pawn, uint32 GripId) const;
 	FVector AnchorLocation(const FBoneGrip& Grip) const;
 	FVector LimitGoal(const FVector& Anchor, const FVector& Goal) const;

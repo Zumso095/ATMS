@@ -9,6 +9,11 @@ namespace
 	/** Lag behind the aim at which the pull reaches its limit. */
 	constexpr double StrainReachCm = 40.;
 	constexpr double StrainDampingRatio = 0.6;
+
+	/** Pull on an item of ComfortKgPerPlayer, in cm/s^2. A weaker one trails too far behind a walking player. */
+	constexpr double ComfortAcceleration = 1000.;
+	/** An overloaded player never moves the target faster than the pull can reach, and stop, in this time. */
+	constexpr double OverloadSpeedSeconds = 1.2;
 }
 
 int32 LomTKCarryRules::RequiredGrabbers(float MassKg)
@@ -50,14 +55,36 @@ FVector LomTKCarryRules::FPullResponse::Acceleration(const FVector& ErrorCm, con
 	return Requested.GetClampedToMaxSize(MaxAcceleration + Extra);
 }
 
+LomTKCarryRules::FHangingGrip LomTKCarryRules::MakeHangingGrip(const FVector& ArmCm, const FVector& Inertia,
+	double MassKg, double GravityCmPerSec2, float DeltaSeconds)
+{
+	if (ArmCm.ContainsNaN() || Inertia.ContainsNaN() || Inertia.GetMin() <= UE_SMALL_NUMBER
+		|| !FMath::IsFinite(MassKg) || MassKg <= 0. || !FMath::IsFinite(GravityCmPerSec2)
+		|| !FMath::IsFinite(DeltaSeconds) || DeltaSeconds <= 0.f) return {};
+	double Leverage = 0., Swing = 0.;
+	for (int32 Axis = 0; Axis < 3; ++Axis)
+	{
+		const double LeverSquared = FMath::Max(0., ArmCm.SizeSquared() - FMath::Square(ArmCm[Axis]));
+		Leverage += MassKg * LeverSquared / Inertia[Axis];
+		Swing += MassKg * FMath::Abs(GravityCmPerSec2) * FMath::Sqrt(LeverSquared) / Inertia[Axis];
+	}
+	FHangingGrip Result;
+	// Both are upper bounds. The sum over the axes is much closer for a long body held at its end.
+	Result.Leverage = FMath::Min(Leverage, MassKg * ArmCm.SizeSquared() / Inertia.GetMin());
+	// Swing is the squared pendulum frequency. Keep at least a dozen steps per period.
+	Result.Share = FMath::Min(1., 0.25 / FMath::Max(UE_SMALL_NUMBER, Swing * FMath::Square(double(DeltaSeconds))));
+	return Result;
+}
+
 LomTKCarryRules::FGripForces LomTKCarryRules::FPullResponse::ResolveForces(const FVector& ErrorCm,
 	const FVector& PointVelocity, const FVector& CenterVelocity, const FVector& Lift, float MassShare,
-	double Leverage, float ForceLimit) const
+	double Leverage, float ForceLimit, double HangShare) const
 {
 	if (MaxAcceleration <= 0.f || !FMath::IsFinite(MassShare) || MassShare <= 0.f ||
 		!FMath::IsFinite(ForceLimit) || ForceLimit <= 0.f || CenterVelocity.ContainsNaN() || Lift.ContainsNaN()) return {};
 
 	// Gravity acts through the centre of mass, regardless of where the player clicked.
+	// The support follows it there, unless the body is meant to hang from the grip.
 	// Reserve the support force before limiting the spring and drag compensation.
 	const FVector Support = (Lift * MassShare).GetClampedToMaxSize(ForceLimit);
 	const FVector Spring = Acceleration(ErrorCm, PointVelocity) * MassShare;
@@ -70,7 +97,8 @@ LomTKCarryRules::FGripForces LomTKCarryRules::FPullResponse::ResolveForces(const
 	// rotational share only. The remaining force still translates the full mass.
 	const double Fraction = FMath::IsFinite(Leverage) && Leverage >= 0.
 		? 1. / (1. + Leverage * StepResistance) : 0.;
-	return {Spring * (Limit * Fraction), Support + (Drag + Spring * (1. - Fraction)) * Limit};
+	const FVector Hanging = Support * (FMath::IsFinite(HangShare) ? FMath::Clamp(HangShare, 0., 1.) : 0.);
+	return {Spring * (Limit * Fraction) + Hanging, Support - Hanging + (Drag + Spring * (1. - Fraction)) * Limit};
 }
 
 double LomTKCarryRules::StrainForceLimit(double GravityCmPerSec2)
@@ -97,7 +125,8 @@ FVector LomTKCarryRules::StrainForce(const FVector& ErrorCm, const FVector& Poin
 }
 
 LomTKCarryRules::FPullResponse LomTKCarryRules::MakePullResponse(float MassKg, int32 ActiveGrips,
-	float LinearDamping, float DeltaSeconds, float StiffnessPerKg, float DampingPerKg, EPullModel Model)
+	float LinearDamping, float DeltaSeconds, float StiffnessPerKg, float DampingPerKg, EPullModel Model,
+	float WeightFeel)
 {
 	const float Scale = ResponseScale(MassKg, ActiveGrips);
 	if (Scale <= 0.f || !FMath::IsFinite(LinearDamping) || LinearDamping < 0.f
@@ -111,14 +140,37 @@ LomTKCarryRules::FPullResponse LomTKCarryRules::MakePullResponse(float MassKg, i
 	Result.SpeedScale = FMath::Sqrt(Scale);
 	const bool bResponsive = Model != EPullModel::TK09;
 	const bool bSoft = Model == EPullModel::Soft;
-	const double K = StiffnessPerKg * Scale * (bSoft ? 1.2 : bResponsive ? 3. : 1.);
-	const double D = DampingPerKg * Result.SpeedScale * (bSoft ? 0.7 : bResponsive ? 1.75 : 1.);
+	double K = StiffnessPerKg * Scale * (bSoft ? 1.2 : bResponsive ? 3. : 1.);
+	double D = DampingPerKg * Result.SpeedScale * (bSoft ? 0.7 : bResponsive ? 1.75 : 1.);
+	const double Weight = bResponsive && FMath::IsFinite(WeightFeel) ? FMath::Clamp(double(WeightFeel), 0., 1.) : 0.;
+	const double Load = FMath::Max(1., double(MassKg) / ActiveGrips);
+	const double Overload = FMath::Max(1., Load / ComfortKgPerPlayer);
+	if (Weight > 0.)
+	{
+		// Damping follows the root of the stiffness, so a heavy item is slower but swings no more.
+		const double Softening = FMath::Pow(Load, -0.5 * Weight) / FMath::Sqrt(Overload);
+		K *= Softening;
+		D *= FMath::Sqrt(Softening);
+		Result.SettleSeconds = static_cast<float>(FMath::Min(1.5, 0.65 / FMath::Sqrt(Softening)));
+	}
 	const double Resistance = DeltaSeconds * (D + K * DeltaSeconds);
 	const double Gain = 1. / (1. + Resistance);
 	Result.Stiffness = static_cast<float>(K * Gain);
 	// Evaluate the TK10 spring at the end of the step, including the current point velocity.
 	Result.Damping = static_cast<float>((bResponsive ? D + K * DeltaSeconds : D) * Gain);
 	Result.MaxAcceleration = (bResponsive ? 3900.f : 2600.f) * FMath::Square(Scale);
+	if (Weight > 0.)
+	{
+		const double Base = Result.MaxAcceleration;
+		Result.MaxAcceleration = static_cast<float>(FMath::Max(FMath::Min(Base, ComfortAcceleration),
+			Base * FMath::Pow(Load, -0.55 * Weight)));
+		// A fixed force per player: the acceleration falls in proportion to the share of the mass.
+		if (Overload > 1.)
+		{
+			Result.MaxAcceleration = static_cast<float>(FMath::Min(Base, ComfortAcceleration / Overload));
+			Result.SpeedLimit = static_cast<float>(Result.MaxAcceleration * OverloadSpeedSeconds);
+		}
+	}
 	if (bResponsive)
 	{
 		Result.SpeedScale *= 1.25f;
@@ -128,5 +180,11 @@ LomTKCarryRules::FPullResponse LomTKCarryRules::MakePullResponse(float MassKg, i
 	}
 	// The mesh already damps translation. Keep any excess damping and leave rotation alone.
 	Result.DampingCompensation = FMath::Min(LinearDamping, Result.Damping);
+	if (Weight > 0.)
+	{
+		// The softer spring damps less than the mesh. Compensate the mesh in full, or its drag
+		// would replace the weight chosen here. Half a step keeps the explicit force stable.
+		Result.DampingCompensation = FMath::Min(LinearDamping, 0.5f / DeltaSeconds);
+	}
 	return Result;
 }

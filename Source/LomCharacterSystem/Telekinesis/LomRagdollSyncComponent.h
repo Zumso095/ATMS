@@ -72,6 +72,8 @@ public:
 	void SetHeld(bool bInHeld, bool bInPulled = false);
 
 	USkeletalMeshComponent* GetMesh() const;
+	/** Weight for the carrying quorum. The exact setting, free of the rounding in a sum over the bodies. */
+	float GetCarryMass() const;
 	int32 GetBodyCount() const { return Bodies.Num(); }
 	/** Physical body on the server, displayed bone on a client. */
 	FTransform GetBodyTransform(int32 Index) const;
@@ -118,6 +120,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Ragdoll")
 	bool bCarryWithTelekinesis = true;
 
+	/**
+	 * Weight of the whole ragdoll, shared among the bodies in the proportions of the physics asset.
+	 * One player lifts 40 kg. Zero keeps the mass of the physics asset. Applied when the ragdoll starts.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ragdoll", meta=(ClampMin="0", Units="kg"))
+	float MassKg = 80.f;
+
 	UPROPERTY(EditDefaultsOnly, Category="Ragdoll|Physics", meta=(ClampMin="0"))
 	FVector2D FreeDamping = FVector2D(0.05, 0.5);
 
@@ -149,6 +158,7 @@ private:
 	void Publish(bool bResting);
 	void Wake();
 	void SetDamping(const FVector2D& Damping);
+	void ApplyMass();
 	float CurrentSendRate() const;
 	void ShowPose(const FLomRagdollPose& Pose, bool bJump);
 
