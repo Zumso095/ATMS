@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ATMS · Испытания гаджетов</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#e8eff0;background:#10181e;font:16px/1.5 "Segoe UI",sans-serif}main{max-width:1390px;padding:24px clamp(14px,4vw,55px);margin:auto}header,.bar,.switch{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}header{font-weight:600;letter-spacing:2px;color:#67dcf5;border-bottom:1px solid #324049;padding-bottom:17px}small,code,b,nav span{font:13px/1.5 Consolas,monospace}small{color:#92aab5}header small{letter-spacing:1px}h1{font-size:clamp(23px,3vw,37px);letter-spacing:-.7px;margin:0}b{color:#ffbc5f}a{color:inherit;text-decoration:none}.layout{display:grid;grid-template-columns:244px minmax(0,1fr);gap:clamp(14px,3vw,48px);margin:28px 0}nav{display:flex;flex-direction:column;gap:4px}nav a{display:flex;gap:14px;align-items:center;padding:11px 12px;border-radius:4px;font-size:15px;white-space:nowrap}nav span{color:#8ba3af}nav a[aria-current=true],button.on{color:white;background:#203d48;box-shadow:inset 3px 0 #77e7fe}nav a[aria-current=true] span{color:#77e7fe}button{background:#1b282f;color:#c9dbe3;border:0;border-radius:4px;padding:10px 14px;cursor:pointer;font:inherit;font-size:14px}button:hover,nav a:hover{background:#2c434f}figure{margin:16px 0 12px;background:#0b1115;border:1px solid #37444b;border-radius:7px;overflow:hidden}img{width:100%;max-height:61vh;object-fit:contain;display:block}#tabs{display:flex;gap:6px;flex-wrap:wrap}.switch a{font-size:14px;color:#91dbea}p{color:#c6d6dc;max-width:82ch}code{color:#8eddec;overflow-wrap:anywhere}footer{border-top:1px solid #324049;padding-top:12px;color:#a6bbc5;font-size:14px}kbd{font:14px Consolas,monospace;padding:3px 7px;background:#283840;border-radius:4px;color:#eff8ff}#note{margin:0 0 16px}.actions{display:flex;gap:20px;flex-wrap:wrap;margin:15px 0}details{margin-top:16px}summary{cursor:pointer;color:#dfecef}summary:hover{color:#77e7fe}
+@media(max-width:850px){.layout{grid-template-columns:minmax(0,1fr);margin:16px 0}nav{flex-direction:row;overflow:auto;padding-bottom:7px}nav a{gap:7px;padding:8px}header{letter-spacing:1px}#tabs{gap:4px}.actions{gap:10px}button{padding:9px}}
+figure{position:relative;isolation:isolate}#earlier{position:absolute;inset:0;height:100%;pointer-events:none;background:#0b1115}#divider{position:absolute;top:0;bottom:0;width:2px;background:#a5eeff;pointer-events:none;box-shadow:0 0 8px #08161c}
+#compare{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:0 0 15px}#compare input{flex:1 1 98px;min-width:40px;accent-color:#7be6ff;cursor:ew-resize}#compare button{font-size:13px;color:#a6e2f0;padding:6px 10px}#grip{color:#8fdaef;font-size:15px;margin-bottom:6px}#note{margin-top:5px}
+[hidden]{display:none!important}#full{white-space:nowrap}button:focus-visible,a:focus-visible{outline:2px solid #fff}
+</style>
+<main>
+<header>ATMS &nbsp; / &nbsp; GADGET LAB <small>UNREAL ENGINE &nbsp;·&nbsp; PIE &nbsp;·&nbsp; 2 ИГРОКА</small></header>
+<div class="layout">
+<nav aria-label="Гаджеты"><a href="#00"><span>00</span>Полигон</a>
+<a href="#01"><span>01</span>Поисковик</a>
+<a href="#02"><span>02</span>Лечебный луч</a>
+<a href="#03"><span>03</span>Лазер</a>
+<a href="#04"><span>04</span>Пульт</a>
+<a href="#05"><span>05</span>Гравитационная граната</a>
+<a href="#06"><span>06</span>Мина</a>
+<a href="#07"><span>07</span>Купол невидимости</a>
+<a href="#08"><span>08</span>Телепорт</a>
+<a href="#09"><span>09</span>Инъектор</a></nav>
+<section>
+<div class="bar"><h1 id="title"></h1><b id="asset"></b></div>
+<figure><a id="open" target="_blank" rel="noopener"><img id="photo" alt=""></a><img id="earlier" alt="Предыдущая версия" hidden><span id="divider" hidden></span></figure>
+<div id="compare" hidden><button id="now">Сейчас</button><input id="split" type="range" min="0" max="100" value="0" aria-label="Доля кадра предыдущей версии"><button id="both">Сравнить</button><button id="then">Прошлая версия</button><button id="original">Первая версия</button></div>
+<div class="switch"><div id="tabs"></div><a id="full" target="_blank" rel="noopener">Открыть PNG ↗</a></div>
+<p id="grip"></p>
+<p id="note"></p>
+<code id="ref"></code>
+</section>
+</div>
+<footer>
+<div class="actions"><span><kbd>E</kbd> подобрать или обменять</span><span><kbd>ЛКМ</kbd> удерживать для активации</span><span><kbd>05–08</kbd> отпустить для броска</span><span><kbd>ПКМ</kbd> отменить бросок</span></div>
+<details><summary>Карта и структура ассетов</summary>
+<p><code>/Game/Jelly/Items/Gadgets/ATMS_Gadgets/Maps/L_ATMS_GadgetTestRoom</code></p>
+<p>Предметы стоят на пронумерованных стойках. В каждой папке лежат определение предмета ID, оснащение EID и EII, набор способностей AbilitySet, игровая способность GA, актор B, поза удержания и слой ABP. Положение относительно правой руки задаётся в EID.</p>
+<p>Общая логика находится в <code>Shared/GA_J_GadgetTest</code>, <code>B_J_GadgetBase</code> и <code>B_J_FieldDevice</code>. Сервер управляет активацией, размещением и телепортацией. Предпросмотр броска и экранные эффекты рассчитываются у соответствующего игрока.</p>
+<p>Удерживаемые модели подогнаны под размер ладоней. Купол и телепорт раскрываются после броска. Механики восстановления здоровья, урона и маскировки от ИИ в основную игру не подключены.</p>
+</details>
+</footer></main>
+<script>
+const data=[
+ [
+  "00",
+  "Полигон",
+  "L_ATMS_GadgetTestRoom",
+  "Два места старта, девять стоек, мишени и площадка для бросков. В настройках Play выберите Listen Server, два игрока и один процесс.",
+  "Maps/L_ATMS_GadgetTestRoom",
+  "Room Общий вид",
+  "Network Игрок на старте"
+ ],
+ [
+  "01",
+  "Поисковик",
+  "Seeker",
+  "Удерживайте ЛКМ у стены 01. Импульс идёт от зонда, цель видна через преграду. Затемнение действует на владельца.",
+  "ATMS_Search",
+  "Use Сканирование",
+  "Front Фронт волны",
+  "Wall За стеной",
+  "Reveal Послесвечение",
+  "Across В движении",
+  "Far Дальний план",
+  "Client У клиента",
+  "Station Модель"
+ ],
+ [
+  "02",
+  "Лечебный луч",
+  "HealingRay",
+  "Наведитесь на пришельца, удерживайте ЛКМ и отведите прицел. Луч изгибается вслед за целью. Преграда, дистанция свыше 15 м или отклонение больше 45° разрывают захват.",
+  "ATMS_Partner",
+  "Use Захват цели",
+  "Curve Изгиб",
+  "Client У клиента",
+  "Station Модель"
+ ],
+ [
+  "03",
+  "Лазер",
+  "Laser",
+  "Проведите лучом по панелям при зажатой ЛКМ. Трубки вращаются вокруг общей оси. Отметки на поверхности исчезают через 9 секунд.",
+  "M_D_J_Scorch",
+  "Use Луч",
+  "Marks Следы прожига",
+  "Station Модель"
+ ],
+ [
+  "04",
+  "Пульт",
+  "UFORemote",
+  "ЛКМ нажимает кнопку. Дальнейшую команду для НЛО можно подключить к активации пульта.",
+  "ActionKey",
+  "Use Сигнал",
+  "Station Модель"
+ ],
+ [
+  "05",
+  "Гравитационная граната",
+  "GravityGrenade",
+  "Бросьте гранату к кубам. Поле радиусом 2 м поднимает отмеченные объекты на 10 секунд, осколки расходятся по кругу. При входе экран синеет.",
+  "ATMS_Float",
+  "Field Поле",
+  "Inside Изнутри",
+  "Use Траектория",
+  "Client Бросок клиента",
+  "Station Модель"
+ ],
+ [
+  "06",
+  "Мина",
+  "StunMine",
+  "После приземления мина остаётся на поверхности. Синие элементы пульсируют.",
+  "GlowIntensity",
+  "Use Траектория",
+  "Field На полу",
+  "Station Модель"
+ ],
+ [
+  "07",
+  "Купол невидимости",
+  "CloakDome",
+  "Устройство раскрывается при посадке. Купол радиусом 2 м существует 15 секунд. Войдите внутрь для проверки полноэкранного эффекта.",
+  "M_PP_J_Invisible",
+  "Use Двумя руками",
+  "Field Купол",
+  "Inside Изнутри",
+  "Station Модель"
+ ],
+ [
+  "08",
+  "Телепорт",
+  "Teleporter",
+  "Бросьте две платформы в разные места. Останьтесь на первой на полсекунды, чтобы перейти на вторую. Для обратного перехода сойдите с площадки и зайдите снова.",
+  "M_J_PortalA · M_J_PortalB",
+  "Use Траектория",
+  "Hold В руках",
+  "Field Платформа",
+  "Flash Перенос",
+  "Transit Перед переносом",
+  "Station Модель"
+ ],
+ [
+  "09",
+  "Инъектор",
+  "SelfRevive",
+  "Только удержание в руке. Игровое действие на ЛКМ не назначено.",
+  "A_J_Hold_SelfRevive",
+  "Hold Хват",
+  "View09 От второго игрока",
+  "Station Модель"
+ ]
+];
+const el=id=>document.getElementById(id);
+const grip=[
+ 'У каждого устройства есть свой хват. В игровых кадрах ползунок позволяет сравнить его с предыдущей версией.',
+ 'Большой палец остаётся на клавише, пока идёт сканирование. Волна от излучателя подсвечивает рельеф, зелёный цвет отмечает цель.',
+ 'Указательный палец держит спуск до отпускания ЛКМ или потери цели.',
+ 'При выстреле правая кисть подаётся назад и возвращается на линию прицела. Левая рука свободна.',
+ 'Большой палец нажимает нижнюю кнопку и возвращается под неё. Антенна слегка качается после нажатия.',
+ 'Пальцы охватывают корпус по дуге. Большой палец дотягивается до верхней кнопки.',
+ 'Правая ладонь поддерживает мину снизу. Левый указательный палец нажимает кнопку и уходит перед броском.',
+ 'Обе ладони поддерживают основание. Каркас смещён вправо от прицела.',
+ 'Сложенная площадка покоится на двух ладонях. После приземления створки раскрываются.',
+ 'Кисть и корпус направлены по диагонали. Игла остаётся в поле зрения.'
+];
+let current='',hasEarlier=false,archive='Previous/';
+function compare(v){
+ const n=hasEarlier?Number(v):0;
+ el('split').value=n;
+ el('earlier').hidden=!n;el('divider').hidden=n===0||n===100;
+ el('earlier').style.clipPath='inset(0 '+(100-n)+'% 0 0)';
+ el('divider').style.left=n+'%';
+ el('open').href=el('full').href=(n===100?archive:'')+current;
+ el('full').textContent=n===100?'Прежний PNG ↗':'Открыть PNG ↗';
+}
+el('split').oninput=e=>compare(e.target.value);
+function showArchive(folder){
+ archive=folder;el('earlier').src=folder+current;
+ el('earlier').alt=folder==='Before/'?'Первая версия':'Предыдущая версия';
+ el('split').setAttribute('aria-label','Доля кадра · '+el('earlier').alt);
+ compare(100);
+}
+el('original').onclick=()=>showArchive('Before/');
+el('then').onclick=()=>showArchive('Previous/');el('now').onclick=()=>compare(0);el('both').onclick=()=>compare(50);
+function render(){
+ const i=Math.max(0,data.findIndex(r=>r[0]===(location.hash.slice(1)||'01')));
+ const [id,title,asset,note,ref,...frames]=data[i];
+ if(i>0&&i<8)frames.splice(1,0,'Hold В покое');
+ if(i>0&&i<9)frames.splice(2,0,'Key '+['','Нажатие','Спуск','Отдача','Нажатие','Взведение','Нажатие','Подготовка','Подготовка'][i]);
+ if(i>=5&&i<=8)frames.splice(frames.length-1,0,'Throw Бросок');
+ el('grip').textContent=grip[i];
+ [...document.querySelectorAll('nav a')].forEach((a,k)=>a.setAttribute('aria-current',k===i));
+ el('title').textContent=title;el('asset').textContent=asset;el('note').textContent=note;el('ref').textContent=ref;
+ const tabs=el('tabs');tabs.replaceChildren();
+ frames.forEach((f,j)=>{
+  const [file,...words]=f.split(' '), label=words.join(' '), url=['Network','View09'].includes(file)?file+'.png':id+'_'+file+'.png';
+  const btn=document.createElement('button');btn.textContent=label;
+  btn.onclick=()=>{
+   [...tabs.children].forEach(b=>b.classList.toggle('on',b===btn));
+   current=url;el('photo').src=url;el('photo').alt=title+' — '+label;
+   archive='Previous/';
+   hasEarlier=i>0&&!(id==='01'&&file==='Client')&&!['Station','Front','Wall','Reveal','Across','Far'].includes(file)&&(file!=='Key'||[1,4,6].includes(i));
+   el('original').hidden=!hasEarlier||['View09','Transit','Key','Throw'].includes(file)||(file==='Hold'&&id!=='09');
+   if(hasEarlier){
+     el('earlier').src=archive+current;
+     el('earlier').alt='Предыдущая версия';
+     el('split').setAttribute('aria-label','Доля кадра предыдущей версии');
+   }
+   el('compare').hidden=!hasEarlier;
+   compare(0);
+  };
+  tabs.append(btn);if(j===0)btn.click();
+ });
+}
+addEventListener('hashchange',render);render();
+</script>
+</html>
