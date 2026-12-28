@@ -31,6 +31,7 @@
 | [Systems/Tutorial.md](Systems/Tutorial.md) | Обучение на A_MiniTutorial: шаги, триггеры, сообщения |
 | [Systems/Player.md](Systems/Player.md) | Скины игроков, имя, HUD-полосы, укрытие BP_Shelter |
 | [Systems/Animation.md](Systems/Animation.md) | AnimBP пришельца, слои анимаций гаджетов, присед через CrouchLocomotion |
+| [Systems/AlienFacialLab.md](Systems/AlienFacialLab.md) | Мимика пришельца в FacialLab, пути к ассетам, контролы лица, проверка и подключение к игре |
 | [Systems/Thermal.md](Systems/Thermal.md) | Гаджет-тепловизор: подсветка целей через Custom Depth, пост-процесс M_PP_Thermal, уровни и радиус, конфликт с обводкой |
 | [Systems/Revive.md](Systems/Revive.md) | Воскрешение товарища: BPC_J_Revive, анимация на коленях, блокировка через GE, голова в 1-м лице |
 | [Systems/Traps.md](Systems/Traps.md) | Ловушки: камера тревоги B_J_AlertCamera (обнаружение конус + трейс, таймеры, канал Camera) |

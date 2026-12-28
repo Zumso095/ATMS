@@ -10,6 +10,25 @@ figure{position:relative;isolation:isolate}#earlier{position:absolute;inset:0;he
 #compare{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:0 0 15px}#compare input{flex:1 1 98px;min-width:40px;accent-color:#7be6ff;cursor:ew-resize}#compare button{font-size:13px;color:#a6e2f0;padding:6px 10px}#grip{color:#8fdaef;font-size:15px;margin-bottom:6px}#note{margin-top:5px}
 [hidden]{display:none!important}#full{white-space:nowrap}button:focus-visible,a:focus-visible{outline:2px solid #fff}
 #transport{padding:10px 15px 13px;background:#16242d;border:1px solid #304652;border-radius:6px;margin-bottom:14px}#transport strong{font-size:14px;color:#7fe2f3;font-weight:600}#frame{width:100%;margin:12px 0 9px;accent-color:#74def2;cursor:ew-resize}#transport button{padding:5px 12px;color:#d4eef5;background:#243843}#transport button:hover{background:#315162}#transport .bar,.jog{gap:7px}.jog{display:flex;flex-wrap:wrap}#transport #play{min-width:110px;background:#a0f1e2;color:#132429;font-weight:600}#tabs .sequence{color:#8cf0dc;border:1px solid #427970}#counter{font-variant-numeric:tabular-nums}input:focus-visible{outline:2px solid white}
+#view.paired{display:grid;grid-template-columns:minmax(0,482fr) minmax(0,339fr);gap:2px;background:#41606a}
+.paired a{display:block;position:relative;align-self:center}
+.paired a::before{content:attr(data-player);position:absolute;top:10px;left:10px;z-index:1;font:600 12px/1.5 "Segoe UI",sans-serif;letter-spacing:.03em;padding:3px 9px;border-radius:4px;color:#dcfcff;background:rgba(9,24,33,.88);border-left:3px solid #70ebea;pointer-events:none}
+.paired #secondOpen::before{border-left-color:#e6b5fb}
+.paired #photo{aspect-ratio:640/339}.paired #secondView{aspect-ratio:640/482}
+@media(max-width:670px){#view.paired{grid-template-columns:minmax(0,1fr)}.paired img{max-height:34vh}.paired a::before{font-size:11px;top:6px;left:6px}}
+#opticalInfo{max-width:76ch;color:#b5cbd6;font-size:14px}
+#opticalInfo summary{color:#86d9ec;font-weight:600}
+#opticalInfo table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+#opticalInfo th,#opticalInfo td{border-bottom:1px solid #26404c;padding:6px 10px 6px 0;text-align:right}
+#opticalInfo th:first-child,#opticalInfo td:first-child{text-align:left}
+#opticalInfo th{color:#f0f9fc}
+#view.split::before,#view.split::after{position:absolute;top:10px;z-index:2;pointer-events:none;color:#f8feff;background:#0a1c29de;font-weight:600;font-size:12px;padding:4px 10px;border-radius:4px}
+#view.split::before{content:attr(data-before);left:11px}
+#view.split::after{content:attr(data-after);right:11px}
+#view.optics #divider{touch-action:none;pointer-events:auto;cursor:ew-resize}
+#view.optics #divider::before{content:"";position:absolute;inset:0 -17px}
+#view.optics #divider::after{content:"↔";position:absolute;left:1px;top:50%;transform:translate(-50%,-50%);border-radius:50%;font:600 19px/30px system-ui;color:#beefff;text-align:center;width:32px;height:32px;background:#102533e6;border:1px solid #93d4e5;box-shadow:0 2px 6px #0c212860}
+@media(max-width:570px){#view.split::before,#view.split::after{font-size:11px;padding:3px 6px;top:5px}#view.split::before{left:5px}#view.split::after{right:5px}#opticalInfo th,#opticalInfo td{font-size:13px}}
 </style>
 <main>
 <header>ATMS &nbsp; / &nbsp; GADGET LAB <small>UNREAL ENGINE &nbsp;·&nbsp; PIE &nbsp;·&nbsp; 2 ИГРОКА</small></header>
@@ -26,7 +45,7 @@ figure{position:relative;isolation:isolate}#earlier{position:absolute;inset:0;he
 <a href="#09"><span>09</span>Инъектор</a></nav>
 <section>
 <div class="bar"><h1 id="title"></h1><b id="asset"></b></div>
-<figure><a id="open" target="_blank" rel="noopener"><img id="photo" alt=""></a><img id="earlier" alt="Предыдущая версия" hidden><span id="divider" hidden></span></figure>
+<figure id="view"><a id="open" data-player="Игрок 1" target="_blank" rel="noopener"><img id="photo" alt=""></a><a id="secondOpen" data-player="Игрок 2" target="_blank" rel="noopener" hidden><img id="secondView" alt=""></a><img id="earlier" alt="Предыдущая версия" hidden><span id="divider" hidden></span></figure>
 <div id="transport" hidden>
  <div class="bar"><strong id="phase"></strong><small id="counter"></small></div>
  <input id="frame" type="range" min="0" value="0" step="1" aria-label="Кадр из Unreal Engine">
@@ -42,10 +61,19 @@ figure{position:relative;isolation:isolate}#earlier{position:absolute;inset:0;he
 <p id="grip"></p>
 <p id="note"></p>
 <code id="ref"></code>
+<details id="opticalInfo" hidden>
+<summary>Качество материалов и нагрузка на GPU</summary>
+<p>На высоком и максимальном качестве фон преломляется внутри силуэта купола. На низком и среднем остаются серебристая кромка и подвижные блики. На вкладке «Без преломления» показана облегчённая ветка материала при том же освещении.</p>
+<table><thead><tr><th>Вид снаружи</th><th>Один купол</th><th>Три купола</th></tr></thead>
+<tbody><tr><td>С 4,9 м</td><td>0,08 мс</td><td>0,14 мс</td></tr>
+<tr><td>С 2,9 м</td><td>0,14 мс</td><td>0,28 мс</td></tr></tbody></table>
+<p>RTX 4060 Laptop · PIE · одно игровое окно. Оболочка рассчитывается при 1920 × 1080. После масштабирования экранный эффект работает при 2206 × 1241.</p>
+<p>В таблице показана разница медиан времени отрисовки прозрачности с оболочками и без них, по 20 замеров на вариант. Камера, устройства и кольца на полу оставались на месте. Изнутри с учётом экранного эффекта затраты составили около 0,21 мс для одного купола. Результат зависит от видеокарты, сцены и разрешения.</p>
+</details>
 </section>
 </div>
 <footer>
-<p>Вкладка «В движении» показывает последовательность игровых кадров. Время указано от начала записи в игровом мире. Стрелками можно пройти по кадрам. Кнопка «К отпусканию ЛКМ» показывает начало взмаха. У телепорта в отдельных записях показаны перенос и ранний сход с платформы.</p>
+<p>Вкладка «В движении» показывает последовательность игровых кадров. Время указано от начала записи в игровом мире. Стрелками можно пройти по кадрам. Кнопка «К отпусканию ЛКМ» показывает начало взмаха. У телепорта можно посмотреть обычный переход, ранний сход с платформы и одновременный обмен местами. Во вкладке «Встречный переход» общий ползунок переключает кадры обоих игроков. Нажмите на любой из двух кадров, чтобы открыть его в полном размере.</p>
 <div class="actions"><span><kbd>E</kbd> подобрать или обменять</span><span><kbd>ЛКМ</kbd> удерживать для активации</span><span><kbd>05–08</kbd> отпустить для броска</span><span><kbd>ПКМ</kbd> отменить бросок</span></div>
 <details><summary>Карта и структура ассетов</summary>
 <p><code>/Game/Jelly/Items/Gadgets/ATMS_Gadgets/Maps/L_ATMS_GadgetTestRoom</code></p>
@@ -141,20 +169,25 @@ const data=[
   "07",
   "Купол невидимости",
   "CloakDome",
-  "Устройство раскрывается при посадке. Купол радиусом 2 м существует 15 секунд. Войдите внутрь для проверки полноэкранного эффекта.",
-  "M_PP_J_Invisible",
+  "Купол радиусом 2 м действует 15 секунд. При раскрытии фон изгибается сильнее, затем поверхность успокаивается. За куполом по-прежнему видны силуэты игроков. Изнутри свет на руках и гаджете плавно усиливается за 0,35 с и гаснет за 0,52 с после выхода. Каждый игрок видит его только в своей зоне.",
+  "M_J_CloakField  /  M_PP_J_Invisible",
   "Use Удержание ЛКМ",
-  "Field Купол",
-  "Shell Вид со стороны",
-  "Overlap Пересечение полей",
+  "Field Оптический камуфляж",
+  "Shell Игрок под куполом",
+  "Overlap Три купола",
+  "Low Без преломления",
   "Inside Изнутри",
+  "Visor Перелив на руках",
+  "ClientIn Изнутри у второго игрока",
+  "Cross В пересечении",
+  "Clear После спада",
   "Station Модель"
  ],
  [
   "08",
   "Телепорт",
   "Teleporter",
-  "Бросьте две платформы в разные места. Задержитесь на первой на полсекунды для переноса. При раннем сходе свет плавно погаснет. Для обратного перехода сойдите с площадки и зайдите снова.",
+  "Бросьте две платформы в разные места. Задержитесь на первой на полсекунды для переноса. Высота выхода подстраивается под персонажа. При раннем сходе вспышка гаснет. Для обратного перехода сойдите с площадки и зайдите снова. Если оба игрока одновременно встанут на разные платформы, они поменяются местами.",
   "M_J_PortalA · M_J_PortalB",
   "Use Траектория",
   "Hold В руках",
@@ -193,18 +226,47 @@ const grip=[
 ];
 const archives=["PreMotion/08_Use.png","PreMotion/08_Throw.png","PreMotion/08_Key.png","PreMotion/08_Hold.png","PreMotion/07_Use.png","PreMotion/07_Throw.png","PreMotion/07_Key.png","PreMotion/07_Hold.png","PreMotion/06_Use.png","PreMotion/06_Throw.png","PreMotion/06_Key.png","PreMotion/06_Hold.png","PreMotion/05_Use.png","PreMotion/05_Throw.png","PreMotion/05_Key.png","PreMotion/05_Hold.png","PreMotion/05_Client.png","PreMotion/04_Use.png","PreMotion/04_Key.png","PreMotion/04_Hold.png","PreMotion/03_Use.png","PreMotion/03_Marks.png","PreMotion/03_Key.png","PreMotion/03_Hold.png","PreMotion/02_Use.png","PreMotion/02_Key.png","PreMotion/02_Hold.png","PreMotion/02_Curve.png","PreMotion/02_Client.png","PreMotion/01_Wall.png","PreMotion/01_Use.png","PreMotion/01_Reveal.png","PreMotion/01_Key.png","PreMotion/01_Hold.png","PreMotion/01_Front.png","PreMotion/01_Far.png","PreMotion/01_Client.png","PreMotion/01_Across.png","Previous/View09.png","Previous/09_Hold.png","Previous/08_Use.png","Previous/08_Transit.png","Previous/08_Throw.png","Previous/08_Hold.png","Previous/08_Flash.png","Previous/08_Field.png","Previous/07_Use.png","Previous/07_Throw.png","Previous/07_Inside.png","Previous/07_Hold.png","Previous/07_Field.png","Previous/06_Use.png","Previous/06_Throw.png","Previous/06_Key.png","Previous/06_Hold.png","Previous/06_Field.png","Previous/05_Use.png","Previous/05_Throw.png","Previous/05_Inside.png","Previous/05_Hold.png","Previous/05_Field.png","Previous/05_Client.png","Previous/04_Use.png","Previous/04_Key.png","Previous/04_Hold.png","Previous/03_Use.png","Previous/03_Marks.png","Previous/03_Hold.png","Previous/02_Use.png","Previous/02_Hold.png","Previous/02_Curve.png","Previous/02_Client.png","Previous/01_Use.png","Previous/01_Key.png","Previous/01_Hold.png","Before/01_Use.png","Before/02_Client.png","Before/02_Curve.png","Before/02_Use.png","Before/03_Marks.png","Before/03_Use.png","Before/04_Use.png","Before/05_Client.png","Before/05_Field.png","Before/05_Inside.png","Before/05_Use.png","Before/06_Field.png","Before/06_Use.png","Before/07_Field.png","Before/07_Inside.png","Before/07_Use.png","Before/08_Field.png","Before/08_Flash.png","Before/08_Use.png","Before/09_Hold.png"];
 let current='',hasEarlier=false,archive='Previous/';
+const opticalViews={"Field":"Optics/07_Field.png","Shell":"Optics/07_Shell.png","Overlap":"Optics/07_Overlap.png","Inside":"Optics/07_Inside.png","ClientIn":"Optics/07_ClientIn.png","Cross":"Optics/07_Cross.png","Low":"Optics/07_Low.png"};
+const priorOptics={...{"Optics/07_Field.png":"Optics/07_Field_Before.png","Optics/07_Shell.png":"Optics/07_Shell_Before.png","Optics/07_Overlap.png":"Optics/07_Overlap_Before.png","Optics/07_Low.png":"Optics/07_Field.png"},'07_Inside.png':'Previous/07_Inside_P4.png','08_End.png':'Previous/08_End_P4.png','07_Visor.png':'07_Clear.png'};
+function archiveUrl(group){
+ return group==='PreMotion/' && priorOptics[current] || group+current;
+}
 function compare(v){
  const n=hasEarlier?Number(v):0;
  el('split').value=n;
+ const optics=hasEarlier&&current.startsWith('Optics/');
+ const low=current===opticalViews.Low;
+ el('view').classList.toggle('optics',optics);
+ el('view').classList.toggle('split',optics && n>=23 && n<=77);
+ el('view').setAttribute('data-before',low?'Высокое':'Было');
+ el('view').setAttribute('data-after',low?'Низкое':'Сейчас');
+ el('now').textContent=low?'Низкое':'Сейчас';
+ if(low)el('split').setAttribute('aria-label','Доля кадра с преломлением');
  el('earlier').hidden=!n;el('divider').hidden=n===0||n===100;
  el('earlier').style.clipPath='inset(0 '+(100-n)+'% 0 0)';
  el('divider').style.left=n+'%';
- el('open').href=el('full').href=(n===100?archive:'')+current;
- el('full').textContent=n===100?'Прежний PNG ↗':'Открыть PNG ↗';
+ el('open').href=el('full').href=n===100?archiveUrl(archive):current;
+ el('full').textContent=n===100?(low?'Высокое качество ↗':'Прежний PNG ↗'):'Открыть PNG ↗';
 }
 el('split').oninput=e=>compare(e.target.value);
+const cut=el('divider');
+cut.onpointerdown=e=>{
+ if(e.button!==0||!hasEarlier)return;
+ e.preventDefault();
+ cut.setPointerCapture(e.pointerId);
+};
+cut.onpointermove=e=>{
+ if(!cut.hasPointerCapture(e.pointerId))return;
+ const rect=el('view').getBoundingClientRect();
+ compare(Math.max(1,Math.min(99,Math.round((e.clientX-rect.left)*100/rect.width))));
+};
+cut.onpointerup=e=>{
+ if(cut.hasPointerCapture(e.pointerId))cut.releasePointerCapture(e.pointerId);
+ const v=Number(el('split').value);
+ if(v<2||v>98)compare(v<2?0:100);
+};
 function showArchive(folder){
- archive=folder;el('earlier').src=folder+current;
+ archive=folder;el('earlier').src=archiveUrl(folder);
  el('earlier').alt=folder==='Before/'?'Первая версия':'Предыдущая версия';
  el('split').setAttribute('aria-label','Доля кадра · '+el('earlier').alt);
  compare(100);
@@ -213,8 +275,8 @@ el('original').onclick=()=>showArchive('Before/');
 el('motion').onclick=()=>showArchive('PreMotion/');
 el('then').onclick=()=>showArchive('Previous/');el('now').onclick=()=>compare(0);el('both').onclick=()=>compare(50);
 const sequences={"01":{"ms":[0,203,278,453,617,793,968,1127,1297,1466,1631,1891,2827,3709,4600,5495,6380,7271],"down":203,"up":1864,"launch":-1},"02":{"ms":[0,198,368,591,828,1057,1288,1516,1753,1982,2211,2439,2684,2882,3163,3355,3517,3669],"down":198,"up":3141,"launch":-1},"03":{"ms":[0,76,192,310,421,538,620,807,884,989,1119,1229,1332,1442,1550,1654,1767,1872,1977],"down":76,"up":968,"launch":-1},"04":{"ms":[0,46,121,192,267,342,416,487,569,631,694,757,823,884,949],"down":46,"up":471,"launch":-1},"05":{"ms":[0,86,158,245,337,429,521,614,708,837,914,973,1033,1095,1152,1216,1272,1336,1396,1455,1520,1575,1638],"down":86,"up":815,"launch":10},"06":{"ms":[0,87,150,245,341,433,523,613,704,833,907,970,1033,1088,1150,1211,1267,1329,1391,1454,1516,1571,1635],"down":87,"up":811,"launch":11},"07":{"ms":[0,93,149,247,340,432,521,618,705,849,932,1002,1059,1111,1172,1235,1293,1356,1421,1478,1544,1599,1663],"down":93,"up":832,"launch":10},"08":{"ms":[0,86,154,241,335,426,519,611,709,836,915,972,1030,1094,1150,1212,1275,1332,1395,1456,1513,1578,1635],"down":86,"up":814,"launch":10}};
-const portalClips={"Gate":{"ms":[0,92,118,174,230,286,338,394,444,489,535,572,623,680,738,800,856,915,976,1034,1092,1176],"down":0,"up":535,"launch":10,"name":"Gate","end":20},"Step":{"ms":[0,85,119,162,220,275,320,364,414,467,524,591,664,774],"down":0,"up":320,"launch":6,"name":"Step","end":11}};
-let reel=null,frame=0,timer=0,rate=.5,cache=[];
+const portalClips={"Veil":{"ms":[0,68,137,204,272,339,407,475,541,608,676,743,813,879,946,1012,1081,1150,1218,1285,1354,1424,1489,1558,1629,1699,1773,1841,1910,1979,2052,2122,2195],"down":0,"up":676,"launch":10,"name":"Veil","end":16,"enter":10,"full":16,"optics":true},"Gate":{"ms":[0,94,118,176,230,288,341,395,443,489,543,575,625,681,741,802,855,915,974,1033,1093,1174],"down":0,"up":543,"launch":10,"name":"Gate","end":20},"Step":{"ms":[0,87,123,166,222,276,321,366,414,471,523,590,666,775],"down":0,"up":321,"launch":6,"name":"Step","end":12},"Duo":{"ms":[37,124,165,227,287,345,399,462,504,536,568,604,645,701,765,822,880,943,1002,1060,1126,1253],"down":0,"launch":8,"name":"Duo","up":504,"end":19},"Rise":{"ms":[0,77,129,182,240,300,364,423,481,542,603,662,724,783,840,902,963,1024,1083,1142,1200,1260,1321,1381,1440,1501,1563,1621,1680,1741,1800,1861,1921,1981,2041,2101,2161,2220,2281,2341,2404,2464],"down":0,"up":542,"launch":9,"full":22,"end":29,"name":"Rise","optics":true}};
+let reel=null,frame=0,timer=0,rate=.5,cache=[],peers=[];
 function pause(){
  clearTimeout(timer);
  timer=0;
@@ -224,6 +286,9 @@ function leaveReel(){
  pause();
  reel=null;
  cache=[];
+ peers=[];
+ el('view').classList.toggle('paired',false);
+ el('secondOpen').hidden=true;
  el('transport').hidden=true;
 }
 function showFrame(n){
@@ -232,16 +297,21 @@ function showFrame(n){
  frame=Math.max(0,Math.min(n,ms.length-1));
  el('frame').value=frame;
  const rel=ms[frame]-up;
- const stage=reel.name?(frame===0?'Вход':frame<reel.launch?'Нарастание':frame===reel.launch?(reel.name==='Gate'?'Перенос':'Сход'):frame<reel.end?'Затухание':'Завершено'):ms[frame]<down?'В покое':rel<0?(
+ const stage=reel.name==='Rise'?(frame<reel.launch?'Полёт':frame<reel.full?'Раскрытие':frame<reel.end?'Затухание импульса':'Маскировка'):reel.name==='Veil'?(frame<reel.enter?'Подход':frame<reel.full?'Вход в купол':'Внутри'):reel.name?(frame===0?'Вход':frame<reel.launch?'Нарастание':frame===reel.launch?(reel.name==='Duo'?'Обмен местами':reel.name==='Gate'?'Перенос':'Сход'):frame<reel.end?'Затухание':'Завершено'):ms[frame]<down?'В покое':rel<0?(
    +id>4?(ms[frame]-down<420?'Подготовка':'Замах'):(id==='01'?(frame<6?'Волна':frame<10?'Проявление':'Подсветка'):'ЛКМ зажата')
  ): (+id>4?(frame<reel.launch?'Взмах':rel<300?'Выпуск':'Возврат'):id==='03'?'Рассеивание':id==='01'?(frame<15?'Послесвечение':frame<17?'Затухание':'Завершено'):'ЛКМ отпущена');
- const caption=String(frame+1).padStart(2,'0')+' / '+ms.length+'   ·   '+(ms[frame]/1000).toFixed(2).replace('.',',')+' с';
+ const caption=String(frame+1).padStart(2,'0')+' / '+ms.length+'   ·   '+(reel.name==='Veil'?'≈ ':'')+(ms[frame]/1000).toFixed(2).replace('.',',')+' с';
  el('counter').textContent=caption;
  el('phase').textContent=stage;
  el('frame').setAttribute('aria-valuetext',stage+' · '+caption);
  current=cache[frame].getAttribute('src');
  el('open').href=el('full').href=el('photo').src=current;
  el('photo').alt=title+' — '+stage+', кадр '+(frame+1);
+ if(peers.length){
+   el('secondOpen').href=el('secondView').src=peers[frame].getAttribute('src');
+   el('secondView').alt='Игрок 2 · '+el('photo').alt;
+   el('photo').alt='Игрок 1 · '+el('photo').alt;
+ }
 }
 function advance(){
  const {ms}=reel;
@@ -255,7 +325,7 @@ function startReel(id,title,clip){
  el('compare').hidden=true;
  el('transport').hidden=false;
  reel={id,title,...(clip||sequences[id])};
- el('lift').textContent=clip?(clip.name==='Gate'?'К переносу':'К сходу'):'К отпусканию ЛКМ';
+ el('lift').textContent=clip?(clip.name==='Rise'?'К посадке':clip.name==='Veil'?'К границе':clip.name==='Duo'?'К обмену':clip.name==='Gate'?'К переносу':'К сходу'):'К отпусканию ЛКМ';
  const jump=el('phaseJump');
  jump.hidden=!!clip||id!=='01' && reel.launch<0;
  jump.textContent=id==='01'?'К проявлению':'К выпуску';
@@ -263,9 +333,19 @@ function startReel(id,title,clip){
  el('frame').max=reel.ms.length-1;
  cache=reel.ms.map((_,k)=>{
    const pic=new Image();
-   pic.src='Motion/'+id+'_'+(clip?clip.name+'_':'')+String(k).padStart(2,'0')+'.png';
+   pic.src=(clip?.optics?'Optics/':'Motion/')+id+'_'+(clip?clip.name+'_':'')+String(k).padStart(2,'0')+'.png';
    return pic;
  });
+ if(reel.name==='Duo'){
+   peers=cache.map(img=>{
+     const peer=new Image();
+     peer.src=img.getAttribute('src').replace('_Duo_', '_Peer_');
+     return peer;
+   });
+   el('view').classList.toggle('paired',true);
+   el('secondOpen').hidden=false;
+   el('full').textContent='Открыть кадр игрока 1 ↗';
+ }
  showFrame(0);
  if(!matchMedia('(prefers-reduced-motion: reduce)').matches)advance();
 }
@@ -298,13 +378,20 @@ function render(){
    frames.sort((a,b)=>rank(a)-rank(b));
  }
  el('grip').textContent=grip[i];
+ el('opticalInfo').hidden=id!=='07';
  [...document.querySelectorAll('nav a')].forEach((a,k)=>a.setAttribute('aria-current',k===i));
  el('title').textContent=title;el('asset').textContent=asset;el('note').textContent=note;el('ref').textContent=ref;
  const tabs=el('tabs');tabs.replaceChildren();
  if(sequences[id]) frames.splice(1,0,'Replay ▶ В движении');
- if(id==='08')frames.splice(2,0,'Gate ▶ Переход','Step ▶ Ранний сход');
+ if(id==='07'){
+   const order=['Field','Rise','Veil','Shell','Overlap','Inside','ClientIn','Cross','Low','Replay','Hold','Key','Draw','Throw','Observer','Use','Visor','Clear','Station'];
+   frames.push('Rise ▶ Раскрытие','Veil ▶ Вход в купол');
+   const rank=x=>order.indexOf(x.split(' ')[0]);
+   frames.sort((a,b)=>rank(a)-rank(b));
+ }
+ if(id==='08')frames.splice(2,0,'Gate ▶ Переход','Step ▶ Ранний сход','Duo ▶ Встречный переход');
  frames.forEach((f,j)=>{
-  const [file,...words]=f.split(' '), label=words.join(' '), url=['Network','View09'].includes(file)?file+'.png':id+'_'+file+'.png';
+  const [file,...words]=f.split(' '), label=words.join(' '), url=id==='07'&&opticalViews[file]?opticalViews[file]:['Network','View09'].includes(file)?file+'.png':id+'_'+file+'.png';
   const btn=document.createElement('button');btn.textContent=label;
   if(file==='Replay'||portalClips[file])btn.classList.add('sequence');
   btn.onclick=()=>{
@@ -313,23 +400,26 @@ function render(){
    if(file==='Replay'||portalClips[file]){startReel(id,title,portalClips[file]);return}
    current=url;el('photo').src=url;el('photo').alt=title+' — '+label;
    const versions=archives.filter(path=>path.endsWith('/'+current)).map(path=>path.split('/')[0]+'/');
+   if(priorOptics[current])versions.unshift('PreMotion/');
+   el('motion').textContent=current===opticalViews.Low?'Высокое':current==='07_Visor.png'?'Без поля':'До правки';
    hasEarlier=versions.length>0;
    archive=versions[0]||'';
    el('motion').hidden=!versions.includes('PreMotion/');
    el('then').hidden=!versions.includes('Previous/');
    el('original').hidden=!versions.includes('Before/');
    if(hasEarlier){
-     el('earlier').src=archive+current;
+     el('earlier').src=archiveUrl(archive);
      el('earlier').alt='Предыдущая версия';
      el('split').setAttribute('aria-label','Доля кадра предыдущей версии');
    }
    el('compare').hidden=!hasEarlier;
-   compare(0);
+   compare(id==='07'&&file==='Field'&&location.hash==='#07/compare'?36:0);
   };
   tabs.append(btn);
-  const selected=id==='08'&&location.hash.endsWith('/gate')?2:id==='08'&&location.hash.endsWith('/step')?3:location.hash.endsWith('/frames')&&sequences[id]?1:0;
-  if(j===selected)btn.click();
  });
+ const desired=location.hash.split('/')[1]?.toLowerCase();
+ const selected=frames.findIndex(x=>x.split(' ')[0].toLowerCase()===(desired==='frames'?'replay':desired));
+ tabs.children[Math.max(0,selected)].click();
 }
 addEventListener('hashchange',render);render();
 </script>
