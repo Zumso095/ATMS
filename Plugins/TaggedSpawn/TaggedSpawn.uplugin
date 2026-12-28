@@ -1,0 +1,20 @@
+{
+	"FileVersion": 3,
+	"Version": 2,
+	"VersionName": "0.2",
+	"FriendlyName": "Tagged Spawn",
+	"Description": "Deterministic plans for placing weighted objects in budgeted zones.",
+	"Category": "Gameplay",
+	"CanContainContent": false,
+	"EnabledByDefault": false,
+	"Plugins": [
+		{ "Name": "GameplayMessageRouter", "Enabled": true }
+	],
+	"Modules": [
+		{
+			"Name": "TaggedSpawn",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	]
+}
