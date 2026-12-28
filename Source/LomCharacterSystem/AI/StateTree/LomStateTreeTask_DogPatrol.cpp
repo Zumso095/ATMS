@@ -5,6 +5,22 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "NavigationSystem.h"
 
+namespace
+{
+	const FLomDogContact* ObservationContact(const ALomDogAIController& AI, double Now)
+	{
+		const FLomDogContact* Best = nullptr;
+		for (const auto& Pair : AI.Contacts)
+		{
+			const auto& M = Pair.Value;
+			if (!Pair.Key.IsValid() || !M.bVisible || M.IgnoreUntil > Now) continue;
+			if (!Best || (M.bConfirmed && !Best->bConfirmed) ||
+				(M.bConfirmed == Best->bConfirmed && M.VisibleSince < Best->VisibleSince)) Best = &M;
+		}
+		return Best;
+	}
+}
+
 bool FLomDogBranchData::MoveNear(FVector Point, float Radius, bool bPartial)
 {
 	Destination = Point;
@@ -22,7 +38,9 @@ void FLomDogBranchData::RandomStep(FVector Center, float Radius)
 FLomDogBranch::FLomDogBranch(ELomDogMode InMode) : Mode(InMode)
 {
 	bShouldCallTick = Mode != ELomDogMode::Calm;
+#if WITH_EDITORONLY_DATA
 	bConsideredForCompletion = false;
+#endif
 }
 
 EStateTreeRunStatus FLomDogBranch::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult&) const
@@ -44,7 +62,17 @@ EStateTreeRunStatus FLomDogBranch::EnterState(FStateTreeExecutionContext& Contex
 	Dog.GetCharacterMovement()->MaxWalkSpeed = Mode == ELomDogMode::Calm ? Dog.CalmSpeed :
 		Mode == ELomDogMode::Pounce ? Dog.ChaseSpeed * 1.7f : bFast ? Dog.ChaseSpeed : Dog.GuardSpeed;
 	AI->RefreshSenses(Dog.Activities->CurrentActivity);
-	if (AI->Committed() && AI->Target.IsValid()) AI->SetFocus(AI->Target.Get());
+	Data.bTurningToContact = Mode == ELomDogMode::Observe || AI->Committed();
+	if (Data.bTurningToContact)
+	{
+		auto* Movement = Dog.GetCharacterMovement();
+		Data.bOrientToMovement = Movement->bOrientRotationToMovement;
+		Data.bUseControllerRotation = Movement->bUseControllerDesiredRotation;
+		Movement->bOrientRotationToMovement = false;
+		Movement->bUseControllerDesiredRotation = true;
+		if (const auto* Contact = AI->Contacts.Find(AI->Target))
+			AI->SetFocalPoint(Contact->LastPoint);
+	}
 	Start(*AI, Data, AI->GetWorld()->GetTimeSeconds());
 	return EStateTreeRunStatus::Running;
 }
@@ -78,12 +106,57 @@ void FLomDogBranch::ExitState(FStateTreeExecutionContext& Context, const FStateT
 	if (auto* AI = Cast<ALomDogAIController>(Data.AIController))
 	{
 		if (Mode == ELomDogMode::Maul) AI->CancelBite();
-		if (AI->Committed()) AI->ClearFocus(EAIFocusPriority::Gameplay);
+		if (Data.bTurningToContact)
+		{
+			AI->ClearFocus(EAIFocusPriority::Gameplay);
+			if (IsValid(AI->Dog))
+			{
+				auto* Movement = AI->Dog->GetCharacterMovement();
+				Movement->bUseControllerDesiredRotation = Data.bUseControllerRotation;
+				Movement->bOrientRotationToMovement = Data.bOrientToMovement;
+			}
+			Data.bTurningToContact = false;
+		}
 	}
+}
+
+void FLomStateTreeTask_DogObserve::Start(ALomDogAIController& AI, FLomDogBranchData& Data, double Now) const
+{
+	AI.StopMovement();
+	// Sight may already have been lost between the event and selection of this state.
+	Data.Destination = AI.Dog->GetNavAgentLocation();
+	double MostRecent = Now - 0.5;
+	for (const auto& Pair : AI.Contacts)
+	{
+		if (Pair.Value.LastSeen >= MostRecent)
+		{
+			MostRecent = Pair.Value.LastSeen;
+			Data.Destination = Pair.Value.LastPoint;
+		}
+	}
+	if (const auto* Contact = ObservationContact(AI, Now)) Data.Destination = Contact->LastPoint;
+	AI.SetFocalPoint(Data.Destination);
+}
+
+void FLomStateTreeTask_DogObserve::Update(ALomDogAIController& AI, FLomDogBranchData& Data, double Now) const
+{
+	if (const auto* Contact = ObservationContact(AI, Now))
+	{
+		Data.Destination = Contact->LastPoint;
+		AI.SetFocalPoint(Data.Destination);
+		if (Contact->bConfirmed) RefreshAssignment(AI, Now);
+	}
+	else AI.RecordSearch(Data.Destination, true);
 }
 
 void FLomStateTreeTask_DogPatrol::Start(ALomDogAIController& AI, FLomDogBranchData& Data, double Now) const
 {
+	// In particular an unblock can return to Patrol with an existing sight contact.
+	if (ObservationContact(AI, Now))
+	{
+		AI.Signal(TEXT("Jelly.AI.Dog.PlayerSighted"));
+		return;
+	}
 	Data.NextMove = Now + 0.5;
 	const auto* Zone = AI.Territory.Get();
 	Data.bOnSpline = false;

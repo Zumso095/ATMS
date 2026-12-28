@@ -45,8 +45,6 @@ public:
 	float CloseDistance = 135.f;
 	UPROPERTY(EditDefaultsOnly, Category="Pig|Reactions")
 	TArray<FName> PredatorTags = {TEXT("Cat"), TEXT("Dog"), TEXT("Jelly.AI.Cat"), TEXT("Jelly.AI.Dog")};
-	UPROPERTY(EditDefaultsOnly, Category="Pig|Reactions")
-	TArray<FName> HostileTags = {TEXT("Hostile"), TEXT("Jelly.AI.Hostile")};
 	UPROPERTY(BlueprintReadOnly, Category="Pig")
 	ELomPigPhase Phase = ELomPigPhase::Idle;
 
@@ -62,10 +60,6 @@ public:
 	void AggroReached(AActor* Source, FVector Location);
 	UFUNCTION(BlueprintImplementableEvent, Category="Pig")
 	void InitializeSenses();
-	UFUNCTION(BlueprintImplementableEvent, Category="Pig")
-	void UpdatePigAggro(AActor* Target);
-	UFUNCTION(BlueprintImplementableEvent, Category="Pig")
-	void ResetPigAggro();
 
 	virtual float GetGuardRadius() const override;
 	AActor* ObserveThreat();

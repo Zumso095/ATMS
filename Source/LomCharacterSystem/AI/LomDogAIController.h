@@ -10,7 +10,7 @@ class ALomAIHabitat;
 struct FLomDogBid;
 
 UENUM(BlueprintType)
-enum class ELomDogMode : uint8 { Calm, Patrol, Investigate, Sniff, Boundary, Pursue, Intercept, Track, Warn, Pounce, Maul, Retreat };
+enum class ELomDogMode : uint8 { Calm, Patrol, Investigate, Sniff, Boundary, Pursue, Intercept, Track, Warn, Pounce, Maul, Retreat, Observe };
 
 struct FLomDogContact
 {
@@ -18,6 +18,7 @@ struct FLomDogContact
 	double LastSeen = 0.;
 	double IgnoreUntil = 0.;
 	bool bVisible = false;
+	bool bConfirmed = false;
 	FVector LastPoint = FVector::ZeroVector;
 	TArray<FVector> Trail;
 };
@@ -40,10 +41,26 @@ public:
 	float QuietSeconds = 120.f;
 	UPROPERTY(EditDefaultsOnly, Category="Dog|Timers", meta=(Units="s"))
 	float Confirmation = 1.f;
+	UPROPERTY(EditDefaultsOnly, Category="Dog|Timers", meta=(Units="s", ClampMin="0"))
+	float CrouchedConfirmation = 2.f;
+	UPROPERTY(EditDefaultsOnly, Category="Dog|Senses", meta=(ClampMin="0", Units="cm"))
+	float SleepHearingRadius = 550.f;
+	UPROPERTY(EditDefaultsOnly, Category="Dog|Senses", meta=(ClampMin="1"))
+	float SleepHearingGain = 2.f;
+	UPROPERTY(EditDefaultsOnly, Category="Dog|Senses", meta=(ClampMin="0", ClampMax="90", Units="deg"))
+	float SniffHalfAngle = 32.f;
+
+	/** Applied by SensoryFilter inside the current hearing radius, before its audibility threshold. */
+	UFUNCTION(BlueprintPure, Category="Dog|Senses")
+	float HearingGain() const { return bSleeping ? FMath::Max(1.f, SleepHearingGain) : 1.f; }
+
 	UPROPERTY(EditDefaultsOnly, Category="Dog|Timers", meta=(Units="s"))
 	float SearchSeconds = 9.f;
 	UPROPERTY(EditDefaultsOnly, Category="Dog|Timers", meta=(Units="s"))
 	float NoDamageSeconds = 14.f;
+	/** Advantage in aggro points for the current lead while its contact remains valid. */
+	UPROPERTY(EditDefaultsOnly, Category="Dog|Aggro", meta=(ClampMin="0"))
+	float TargetSwitchMargin = 20.f;
 	UPROPERTY(EditDefaultsOnly, Category="Dog|Timers", meta=(Units="s"))
 	float BoundarySeconds = 6.f;
 	UPROPERTY(EditDefaultsOnly, Category="Dog|Timers", meta=(Units="s"))
@@ -97,12 +114,15 @@ public:
 	void RecordSearch(const FVector& Location, bool bTrack);
 	void RecordBoundary(const FVector& Location);
 	void ClearTarget();
-	void AssignTarget(APawn* Selected, int32 Rank);
-	static bool RotateTarget(int32 Choices, int32 Candidates) { return Choices >= 3 && Candidates > 1; }
+	void AssignTarget(APawn* Selected, int32 Rank, bool bLead);
+	bool DamageWindowExpired(const APawn* Selected, double Now) const;
+	static constexpr int32 MaxConsecutiveChoices = 3;
+	static bool RotateTarget(int32 Choices, int32 Candidates) { return Choices >= MaxConsecutiveChoices && Candidates > 1; }
 
 	// Facts that outlive a single branch. Routes and movement requests belong to tasks.
 	TWeakObjectPtr<ALomAIHabitat> Territory;
 	TMap<TWeakObjectPtr<APawn>, FLomDogContact> Contacts;
+	UPROPERTY(VisibleInstanceOnly, Transient, Category="Dog|Aggro")
 	TWeakObjectPtr<APawn> Target;
 	TArray<TPair<double, FVector>> RecentNoises;
 	TArray<FVector> LostTrail;
@@ -122,6 +142,8 @@ private:
 	void GatherCover();
 	FName PackId = NAME_None;
 	TWeakObjectPtr<APawn> PreviousChoice;
+	TWeakObjectPtr<APawn> RotatedOut;
+	UPROPERTY(VisibleInstanceOnly, Transient, Category="Dog|Aggro")
 	int32 Consecutive = 0;
 	TArray<double> Sounds;
 	double LastSoundAt = -1000.;

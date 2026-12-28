@@ -98,7 +98,9 @@ namespace LomEscape
 
 FLomStateTreeTask_Escape::FLomStateTreeTask_Escape()
 {
+#if WITH_EDITORONLY_DATA
 	bConsideredForCompletion = false;
+#endif
 }
 
 EStateTreeRunStatus FLomStateTreeTask_Escape::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const

@@ -49,6 +49,30 @@ bool FLomActivityTurnTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLomActivityBitePoseTest, "Lom.AI.Animation.BitePose",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLomActivityBitePoseTest::RunTest(const FString& Parameters)
+{
+	auto* Anim = NewObject<ULomActivityAnimInstance>(NewObject<USkeletalMeshComponent>());
+	const auto Pounce = FGameplayTag::RequestGameplayTag(TEXT("Jelly.AI.State.Attacking.Pounce"));
+	const auto Maul = FGameplayTag::RequestGameplayTag(TEXT("Jelly.AI.State.Attacking.Maul"));
+	const auto Escape = FGameplayTag::RequestGameplayTag(TEXT("Jelly.AI.State.Escape"));
+	Anim->UpdateBehavior(Pounce, 1.f);
+	TestTrue(TEXT("Lunge only"), Anim->BiteAlpha == 1.f && Anim->MaulAlpha == 0.f);
+	Anim->UpdateBehavior(Maul, Anim->BehaviorBlendTime * 0.5f);
+	TestTrue(TEXT("Crossfade without exposing locomotion"), Anim->BiteAlpha == 1.f &&
+		Anim->MaulAlpha > 0.f && Anim->MaulAlpha < 1.f);
+	Anim->UpdateBehavior(Maul, 1.f);
+	Anim->UpdateBehavior(Escape, Anim->BehaviorBlendTime * 0.5f);
+	TestTrue(TEXT("Release without another lunge"), Anim->MaulAlpha == 1.f && Anim->BiteAlpha < 1.f && Anim->BiteAlpha > 0.f);
+	Anim->UpdateBehavior(Escape, 1.f);
+	TestTrue(TEXT("Ready for next attack"), Anim->BiteAlpha == 0.f && Anim->MaulAlpha == 0.f);
+	Anim->UpdateBehavior(Maul, 1.f / 60.f);
+	TestTrue(TEXT("Late join during hold"), Anim->BiteAlpha > 0.f && Anim->MaulAlpha == 1.f);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLomActivityAnimationTest, "Lom.AI.Idle.Animation",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

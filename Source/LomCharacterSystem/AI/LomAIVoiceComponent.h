@@ -43,6 +43,7 @@ struct LOMCHARACTERSYSTEM_API FLomAIVoiceCue
 	bool bEmitGameplayNoise = false;
 
 	float Delay(bool bFirst) const;
+	float Cadence(float Concern) const;
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FLomVoiceNoise);
@@ -71,6 +72,9 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="AI|Voice")
 	void StopVoice(int32 Token);
 
+	/** Speeds up ambient calls only. Gameplay alarms keep their authored intervals. */
+	void SetConcern(float Normalized);
+
 	const FLomAIVoiceCue* FindCue(FGameplayTag Tag) const;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
@@ -87,6 +91,7 @@ private:
 	void MulticastStopVoice();
 
 	FTimerHandle Timer;
+	float Concern = 0.f;
 	FGameplayTag ActiveTag;
 	int32 Generation = 0;
 	bool bSentAudio = false;

@@ -1,4 +1,5 @@
 #include "Telekinesis/LomTKPickupAdapter.h"
+#include "AI/LomHunterCombatComponent.h"
 #include "Telekinesis/LomTKBeamComponent.h"
 
 #include "AbilitySystemComponent.h"
@@ -501,8 +502,12 @@ void ULomTKPickupLibrary::SubmitJellyThrow(AActor* Avatar, AActor* Target, doubl
 	// Keep the ability's original GE (including its negative-mana policy) with the vote.
 	// Expired or cancelled votes never execute it.
 	const bool bAccepted = Pilot->SubmitChargedThrow(Target, Impulse,
-		FSimpleDelegate::CreateWeakLambda(ASC, [ASC, Cost]()
+		FSimpleDelegate::CreateWeakLambda(ASC, [ASC, Cost, Source = TWeakObjectPtr<AActor>(Avatar), Item = TWeakObjectPtr<AActor>(Target)]()
 		{
+			if (Item.IsValid())
+			{
+				ULomThrowSignals::ReportPlayerThrow(Source.Get(), Item.Get(), Item->GetVelocity());
+			}
 			ASC->ApplyGameplayEffectSpecToSelf(*Cost.Data.Get());
 		}));
 	UE_LOG(LogLomTKPickup, Log, TEXT("JellyTK GA_J_ThrowItem target=%s impulse=%.1f accepted=%d"),

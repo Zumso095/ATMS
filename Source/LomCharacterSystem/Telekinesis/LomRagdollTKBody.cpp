@@ -21,7 +21,7 @@ namespace
 	// Same limits as the rigid telekinesis body.
 	constexpr double RagdollGripTimeout = 0.35;
 	constexpr double RagdollReachCm = 700.;
-	constexpr double AnchorToleranceCm = 6.;
+	constexpr double RagdollAnchorToleranceCm = 6.;
 	/** Mass that the spring may act on directly at the held bone, in multiples of that bone's body.
 	 *  A larger share on a light hand makes the explicit damping step unstable. */
 	constexpr double AnchorMassRatio = 3.;
@@ -165,7 +165,7 @@ bool ALomRagdollTKBody::TryGrip(APawn* Pawn, uint32 GripId, const FVector& World
 	// The hit's bone name is not part of the shared grip interface. Find the touched body here.
 	const ULomRagdollSyncComponent* Ragdoll = GetRagdoll();
 	int32 Closest = INDEX_NONE;
-	float ClosestSq = FMath::Square(AnchorToleranceCm);
+	float ClosestSq = FMath::Square(RagdollAnchorToleranceCm);
 	for (int32 I = 0; I < Ragdoll->GetBodyCount(); ++I)
 	{
 		const FBodyInstance* Body = Ragdoll->GetSimulatedBody(I);

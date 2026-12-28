@@ -15,16 +15,16 @@ bool FLomDogBranch::RefreshAssignment(ALomDogAIController& AI, double Now)
 		if (AI.Mode != ELomDogMode::Pursue && AI.Mode != ELomDogMode::Intercept) return true;
 		const auto* Memory = AI.Contacts.Find(AI.Target);
 		if (!Memory || !AI.Target.IsValid()) AI.ClearTarget();
-		else if (Now - Memory->LastSeen < .4 && !AI.Outdoors(AI.Target.Get()))
+		else if (Memory->bVisible && !AI.Outdoors(AI.Target.Get()))
 			AI.RecordBoundary(Memory->LastPoint);
 		else AI.RecordSearch(Memory->LastPoint, true);
 		return false;
 	}
 
 	// Only a leading dog can inflict damage. Never penalize a dog while it covers an exit.
-	if (bLead && AI.Mode == ELomDogMode::Pursue && AI.Target.Get() == Selected && Now >= AI.DamageDeadline)
+	if (bLead && AI.DamageWindowExpired(Selected, Now))
 	{
-		AI.Contacts.FindChecked(AI.Target).IgnoreUntil = Now + FMath::Max(.5f, AI.SearchSeconds);
+		AI.Contacts.FindChecked(Selected).IgnoreUntil = Now + FMath::Max(.5f, AI.SearchSeconds);
 		AI.Target.Reset();
 		AI.DamageDeadline = 0.;
 		Selected = Pack->Select(AI, bLead, Rank);
@@ -44,7 +44,7 @@ bool FLomDogBranch::RefreshAssignment(ALomDogAIController& AI, double Now)
 		}
 	}
 
-	AI.AssignTarget(Selected, Rank);
+	AI.AssignTarget(Selected, Rank, bLead);
 	if (!bLead)
 	{
 		if (AI.Mode == ELomDogMode::Intercept) return true;
@@ -53,7 +53,6 @@ bool FLomDogBranch::RefreshAssignment(ALomDogAIController& AI, double Now)
 	}
 	if (AI.Mode != ELomDogMode::Pursue)
 	{
-		AI.RecordDamage();
 		AI.Signal(TEXT("Jelly.AI.Dog.LeadAssigned"));
 		return false;
 	}
@@ -62,9 +61,10 @@ bool FLomDogBranch::RefreshAssignment(ALomDogAIController& AI, double Now)
 
 void FLomStateTreeTask_DogPursue::Start(ALomDogAIController& AI, FLomDogBranchData& Data, double Now) const
 {
-	if (!AI.Target.IsValid()) return;
+	const auto* Contact = AI.Contacts.Find(AI.Target);
+	if (!AI.Target.IsValid() || !Contact || !Contact->bVisible || !Contact->bConfirmed) return;
 	Data.NextMove = Now + .5;
-	Data.MoveNear(AI.Target->GetNavAgentLocation(), 38.f, true);
+	Data.MoveNear(Contact->LastPoint, 38.f, true);
 }
 
 void FLomStateTreeTask_DogPursue::Update(ALomDogAIController& AI, FLomDogBranchData& Data, double Now) const
@@ -72,13 +72,15 @@ void FLomStateTreeTask_DogPursue::Update(ALomDogAIController& AI, FLomDogBranchD
 	const auto Previous = AI.Target;
 	if (!RefreshAssignment(AI, Now) || !AI.Target.IsValid()) return;
 	auto* Player = AI.Target.Get();
+	const auto& Contact = AI.Contacts.FindChecked(AI.Target);
 	if (!AI.Outdoors(Player))
 	{
-		AI.RecordBoundary(Player->GetNavAgentLocation());
+		AI.RecordBoundary(Contact.LastPoint);
 		return;
 	}
 	static const auto Cooldown = FGameplayTag::RequestGameplayTag(TEXT("Jelly.Cooldown.Bite"));
-	if (AI.Dog->GetDistanceTo(Player) <= AI.AttackRange && AI.LineOfSightTo(Player) &&
+	if (FVector::DistSquared2D(AI.Dog->GetNavAgentLocation(), Contact.LastPoint) <= FMath::Square(AI.AttackRange) &&
+		AI.Dog->GetDistanceTo(Player) <= AI.AttackRange && AI.LineOfSightTo(Player) &&
 		!AI.Dog->GetAbilitySystemComponent()->HasMatchingGameplayTag(Cooldown))
 	{
 		AI.Signal(TEXT("Jelly.AI.Dog.InAttackRange"));
@@ -90,7 +92,7 @@ void FLomStateTreeTask_DogPursue::Update(ALomDogAIController& AI, FLomDogBranchD
 		if (Data.MoveResult != EStateTreeRunStatus::Running &&
 			FVector::Dist2D(Data.Destination, AI.Dog->GetNavAgentLocation()) > AI.AttackRange)
 		{
-			AI.RecordBoundary(Player->GetNavAgentLocation());
+			AI.RecordBoundary(Contact.LastPoint);
 			return;
 		}
 	}

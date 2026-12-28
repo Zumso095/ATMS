@@ -80,6 +80,7 @@ void ALomDogAIController::Shutdown()
 	PackId = NAME_None;
 	Target.Reset();
 	PreviousChoice.Reset();
+	RotatedOut.Reset();
 	Contacts.Reset();
 	Sounds.Reset();
 	RecentNoises.Reset();
@@ -104,11 +105,17 @@ void ALomDogAIController::RefreshSenses(FGameplayTag Activity)
 {
 	if (!Dog) return;
 	const bool bCalm = Mode == ELomDogMode::Calm;
+	const bool bWasSleeping = bSleeping;
 	bSleeping = bCalm && Activity == FGameplayTag::RequestGameplayTag(TEXT("Jelly.AI.Idle.Sleep"));
+	if (bSleeping && !bWasSleeping)
+	{
+		// Sight confirmation must start again on waking, even if the player never left the cone.
+		for (auto& Pair : Contacts) Pair.Value.bVisible = Pair.Value.bConfirmed = false;
+	}
 	const bool bSniff = Mode == ELomDogMode::Sniff || Mode == ELomDogMode::Track ||
 		Activity == FGameplayTag::RequestGameplayTag(TEXT("Jelly.AI.Idle.Sniff"));
-	ApplyDogSenses(bSleeping ? 0.f : bCalm ? 1250.f : 2200.f, bSleeping ? 550.f : bCalm ? 900.f : 2000.f,
-		bSniff ? 32.f : bCalm ? 58.f : 78.f, bSleeping);
+	ApplyDogSenses(bSleeping ? 0.f : bCalm ? 1250.f : 2200.f, bSleeping ? SleepHearingRadius : bCalm ? 900.f : 2000.f,
+		bSniff ? SniffHalfAngle : bCalm ? 58.f : 78.f, bSleeping);
 }
 
 bool ALomDogAIController::Committed() const
@@ -122,19 +129,29 @@ void ALomDogAIController::SeePlayer(AActor* Subject, bool bSeen)
 	if (!Dog || !Player || !ULomAIIdentity::IsPlayerTarget(Player) || !HasAuthority()) return;
 	const double Now = GetWorld()->GetTimeSeconds();
 	auto& Memory = Contacts.FindOrAdd(Player);
-	if (!bSeen) { Memory.bVisible = false; return; }
-	if (IsAIBlocked() || bSleeping || !IsLiveContact(Player)) return;
-	if (!Memory.bVisible)
+	if (!bSeen) { Memory.bVisible = Memory.bConfirmed = false; return; }
+	if (bSleeping || !IsLiveContact(Player)) return;
+	const bool bNewContact = !Memory.bVisible;
+	if (bNewContact)
 	{
 		Memory.VisibleSince = Now;
-		if (!Committed() && Mode != ELomDogMode::Pursue && Mode != ELomDogMode::Retreat && Mode != ELomDogMode::Boundary)
+		Memory.bConfirmed = false;
+		Memory.Trail.Reset();
+		if (!IsAIBlocked() && !Committed() && Mode != ELomDogMode::Pursue && Mode != ELomDogMode::Retreat && Mode != ELomDogMode::Boundary)
 			Dog->Voice->StartVoice(FGameplayTag::RequestGameplayTag(TEXT("Jelly.AI.Voice.Warn")));
 	}
 	Memory.bVisible = true;
 	Memory.LastSeen = Now;
-	Memory.LastPoint = Player->GetActorLocation();
+	Memory.LastPoint = Player->GetNavAgentLocation();
+	// Only a successful SensoryFilter sample may change the trail, even between
+	// two StateTree updates or just before a loss notification arrives.
+	if (Memory.Trail.IsEmpty() || FVector::Dist2D(Memory.Trail.Last(), Memory.LastPoint) > 135.)
+	{
+		if (Memory.Trail.Num() >= 4) Memory.Trail.RemoveAt(0);
+		Memory.Trail.Add(Memory.LastPoint);
+	}
 	QuietAt = Now + QuietSeconds;
-	if (Mode == ELomDogMode::Calm) Signal(TEXT("Jelly.AI.Dog.PlayerSighted"));
+	if (bNewContact && Memory.IgnoreUntil <= Now) Signal(TEXT("Jelly.AI.Dog.PlayerSighted"));
 }
 
 void ALomDogAIController::HearNoise(AActor* Source, FVector Location, double Audibility)
@@ -152,6 +169,7 @@ void ALomDogAIController::HearNoise(AActor* Source, FVector Location, double Aud
 	QuietAt = Now + QuietSeconds;
 	if (Audibility > 0. && ULomAIIdentity::IsPlayerTarget(Source) && IsLiveContact(Source))
 		ReportPlayerNoise(Source, FMath::Min(Audibility, 1.));
+	if (Mode == ELomDogMode::Observe) return;
 	if (Mode == ELomDogMode::Calm)
 	{
 		Sounds.RemoveAll([&](double At){ return Now - At > SoundWindow; });
@@ -184,10 +202,20 @@ void ALomDogAIController::OnControlChanged(bool bNowBlocked)
 	{
 		CancelBite();
 		Target.Reset();
+		DamageDeadline = 0.;
 		LostTrail.Reset();
 		Sounds.Reset();
 	}
-	else QuietAt = GetWorld()->GetTimeSeconds() + QuietSeconds;
+	else
+	{
+		const double Now = GetWorld()->GetTimeSeconds();
+		QuietAt = Now + QuietSeconds;
+		for (auto& Pair : Contacts)
+		{
+			Pair.Value.bConfirmed = false;
+			Pair.Value.VisibleSince = Now;
+		}
+	}
 }
 
 void ALomDogAIController::CollectBids(int32 Index, TArray<APawn*>& Players, TArray<FLomDogBid>& Bids) const
@@ -199,17 +227,24 @@ void ALomDogAIController::CollectBids(int32 Index, TArray<APawn*>& Players, TArr
 		return;
 	}
 	const double Now = GetWorld()->GetTimeSeconds();
+	const bool bLeading = Mode == ELomDogMode::Pursue && Target.IsValid();
+	// Keep the fourth choice meaningful even if the old target still has much higher aggro.
+	const APawn* Deferred = bLeading ? RotatedOut.Get() : PreviousChoice.Get();
 	const int32 Before = Bids.Num();
+	int32 DeferredBid = INDEX_NONE;
 	for (const auto& Pair : Contacts)
 	{
 		APawn* Player = Pair.Key.Get();
 		const auto& M = Pair.Value;
-		if (!IsLiveContact(Player) || !ULomAIIdentity::IsPlayerTarget(Player) || !M.bVisible || M.IgnoreUntil > Now || Now - M.VisibleSince < Confirmation) continue;
+		if (!IsLiveContact(Player) || !ULomAIIdentity::IsPlayerTarget(Player) || !M.bVisible || M.IgnoreUntil > Now || !M.bConfirmed) continue;
 		const double Score = AggroScore(Player) - FVector::Dist2D(Dog->GetActorLocation(), M.LastPoint) * 0.01;
-		Bids.Add({Index, Players.AddUnique(Player), Score, false});
+		const double Margin = bLeading && Target.Get() == Player ? FMath::Max(0.f, TargetSwitchMargin) : 0.f;
+		const int32 Bid = Bids.Add({Index, Players.AddUnique(Player), Score, false, Margin});
+		if (Player == Deferred) DeferredBid = Bid;
 	}
-	if (!Target.IsValid() && RotateTarget(Consecutive, Bids.Num() - Before))
-		Bids.RemoveAll([&](const FLomDogBid& B){ return B.Dog == Index && Players[B.Player] == PreviousChoice.Get(); });
+	const int32 Candidates = Bids.Num() - Before;
+	if (DeferredBid != INDEX_NONE && (bLeading ? Candidates > 1 : RotateTarget(Consecutive, Candidates)))
+		Bids[DeferredBid].bDeferForRotation = true;
 }
 
 bool ALomDogAIController::Outdoors(const AActor* Subject) const
@@ -266,19 +301,21 @@ void ALomDogAIController::UpdateContacts(double Now)
 		auto& M = It.Value();
 		if (!IsLiveContact(P) || !ULomAIIdentity::IsPlayerTarget(P)) { It.RemoveCurrent(); continue; }
 		if (!M.bVisible) continue;
-		M.LastPoint = P->GetNavAgentLocation();
-		M.LastSeen = Now;
-		if (M.Trail.IsEmpty() || FVector::Dist2D(M.Trail.Last(), M.LastPoint) > 135.)
+		// SensoryFilter owns visibility. Posture changes only the initial recognition time.
+		if (!M.bConfirmed)
 		{
-			if (M.Trail.Num() >= 4) M.Trail.RemoveAt(0);
-			M.Trail.Add(M.LastPoint);
+			const auto* SeenCharacter = Cast<ACharacter>(P);
+			const float Delay = SeenCharacter && SeenCharacter->bIsCrouched ? FMath::Max(Confirmation, CrouchedConfirmation) : Confirmation;
+			M.bConfirmed = Now - M.VisibleSince >= Delay;
 		}
 	}
 }
 
 bool ALomDogAIController::IsInGrabRange() const
 {
-	return Target.IsValid() && Dog->GetDistanceTo(Target.Get()) <= GrabRange && CanHold(Target.Get());
+	const auto* Memory = Contacts.Find(Target);
+	return Target.IsValid() && Memory && Memory->bVisible && Memory->bConfirmed &&
+		Dog->GetDistanceTo(Target.Get()) <= GrabRange && CanHold(Target.Get());
 }
 
 void ALomDogAIController::CancelBite()
@@ -308,15 +345,30 @@ void ALomDogAIController::ClearTarget()
 	Signal(TEXT("Jelly.AI.Dog.AreaClear"));
 }
 
-void ALomDogAIController::AssignTarget(APawn* Selected, int32 Rank)
+bool ALomDogAIController::DamageWindowExpired(const APawn* Selected, double Now) const
+{
+	return Selected && PreviousChoice.Get() == Selected && DamageDeadline > 0. && Now >= DamageDeadline;
+}
+
+void ALomDogAIController::AssignTarget(APawn* Selected, int32 Rank, bool bLead)
 {
 	Position = Rank;
 	QuietAt = GetWorld()->GetTimeSeconds() + QuietSeconds;
-	if (Target.Get() == Selected) return;
-	const bool bNewTarget = PreviousChoice.Get() != Selected || DamageDeadline <= 0.;
-	Consecutive = PreviousChoice.Get() == Selected ? Consecutive + 1 : 1;
+	// Covering an exit is not a selection of a victim. Promotion starts a real pursuit.
+	if (!bLead)
+	{
+		DamageDeadline = 0.;
+		Target = Selected;
+		return;
+	}
+	if (Mode == ELomDogMode::Pursue && Target.Get() == Selected) return;
+	// Re-bidding after a miss must not refresh a leader's damage window.
+	if (PreviousChoice.Get() != Selected || DamageDeadline <= 0.)
+		DamageDeadline = GetWorld()->GetTimeSeconds() + FMath::Max(0.5f, NoDamageSeconds);
+	const bool bSamePlayer = PreviousChoice.Get() == Selected;
+	RotatedOut = !bSamePlayer && Consecutive >= MaxConsecutiveChoices ? PreviousChoice.Get() : nullptr;
+	Consecutive = bSamePlayer ? FMath::Min(Consecutive + 1, MaxConsecutiveChoices) : 1;
 	Target = PreviousChoice = Selected;
-	if (bNewTarget) RecordDamage();
 }
 
 void ALomDogAIController::RecordSearch(const FVector& Location, bool bTrack)

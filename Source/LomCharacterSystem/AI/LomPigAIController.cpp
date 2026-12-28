@@ -55,7 +55,6 @@ void ALomPigAIController::PrepareBehavior_Implementation(APawn* InPawn)
 
 void ALomPigAIController::OnUnPossess()
 {
-	ResetPigAggro();
 	Super::OnUnPossess();
 	Predators.Reset();
 	NearbyThreat.Reset();
@@ -179,8 +178,7 @@ AActor* ALomPigAIController::ObserveThreat()
 		const double D = FVector::Dist2D(Pig->GetActorLocation(), Actor->GetActorLocation());
 		if (D > Pig->GuardZone->GetScaledSphereRadius()) continue;
 		if (IsPredator(Actor)) return Actor;
-		if (D <= Distance && (ULomAIIdentity::IsGuardThreat(Actor) ||
-			HostileTags.ContainsByPredicate([Actor](FName Tag){return Actor->ActorHasTag(Tag); })))
+		if (D <= Distance && ULomAIIdentity::IsPlayerTarget(Actor))
 		{
 			Distance = D;
 			Nearest = Actor;

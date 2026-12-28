@@ -8,7 +8,9 @@
 FLomStateTreeTask_BehaviorState::FLomStateTreeTask_BehaviorState()
 {
 	bShouldCallTick = false;
+#if WITH_EDITORONLY_DATA
 	bConsideredForCompletion = false;
+#endif
 }
 
 EStateTreeRunStatus FLomStateTreeTask_BehaviorState::EnterState(

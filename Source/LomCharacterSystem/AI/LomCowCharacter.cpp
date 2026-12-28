@@ -1,7 +1,5 @@
 #include "AI/LomCowCharacter.h"
-#include "AI/LomAIStimulusLibrary.h"
 #include "AI/LomAIIdentity.h"
-
 #include "AI/LomCowAIController.h"
 #include "AI/LomAIVoiceComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -12,6 +10,8 @@
 ALomCowCharacter::ALomCowCharacter()
 {
 	CreateAIComponents();
+	bReactToThrownItems = true;
+	MinimumImpactSpeed = 80.f;
 	AIControllerClass = ALomCowAIController::StaticClass();
 	GetCapsuleComponent()->InitCapsuleSize(57.f, 85.f);
 	GetCharacterMovement()->RotationRate = FRotator(0.f, 150.f, 0.f);
@@ -23,16 +23,14 @@ void ALomCowCharacter::VoicePulse()
 		EmitCowNoise(MooRadius);
 }
 
-void ALomCowCharacter::Contact(UPrimitiveComponent*, AActor* Other, UPrimitiveComponent* OtherBody, FVector Impulse, const FHitResult& Hit)
+void ALomCowCharacter::PlayerContact(APawn* Player)
 {
-	auto* AI = Cast<ALomCowAIController>(GetController());
-	if (!AI) return;
-	if (const APawn* Pawn = Cast<APawn>(Other))
-	{
-		if (ULomAIIdentity::IsPlayerTarget(Pawn)) AI->Disturb(Other, Other->GetActorLocation());
-		return;
-	}
-	if (ULomAIStimulusLibrary::IsThrownImpact(Other, OtherBody, Impulse, MinimumImpactSpeed)) AI->Disturb(Other, Hit.ImpactPoint);
+	if (auto* AI = Cast<ALomCowAIController>(GetController())) AI->Disturb(Player, Player->GetActorLocation());
+}
+
+void ALomCowCharacter::OnThrownItemImpact_Implementation(AActor* Item, FVector ImpactPoint)
+{
+	if (auto* AI = Cast<ALomCowAIController>(GetController())) AI->Disturb(Item, ImpactPoint);
 }
 
 bool ALomCowCharacter::HasPlayerContact() const

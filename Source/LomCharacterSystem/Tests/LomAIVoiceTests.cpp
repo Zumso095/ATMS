@@ -32,10 +32,15 @@ bool FLomVoiceTest::RunTest(const FString& Parameters)
 	auto& Alarm = Voice->Cues[1];
 	Alarm.Tag = Guard;
 	Alarm.bEmitGameplayNoise = true;
+	TestEqual(TEXT("Calm keeps ambient timing"), Voice->Cues[0].Cadence(0.f), 1.f);
+	TestEqual(TEXT("Ambient calls accelerate with concern"), Voice->Cues[0].Cadence(.5f), 1.5f);
+	TestEqual(TEXT("Ambient acceleration is bounded"), Voice->Cues[0].Cadence(2.f), 2.f);
+	TestEqual(TEXT("Gameplay alarms keep the same timing"), Alarm.Cadence(1.f), 1.f);
 	TestEqual(TEXT("Guard interval"), Alarm.Delay(false), 2.f);
 	TestEqual(TEXT("Invalid cue"), Voice->StartVoice(FGameplayTag()), 0);
 	auto& Timers = World->GetTimerManager();
 	const int32 Ambient = Voice->StartVoice(Idle);
+	Voice->SetConcern(.9f);
 	TestFalse(TEXT("No work for silent ambient cue"), Timers.TimerExists(Voice->Timer));
 	const int32 Alert = Voice->StartVoice(Guard);
 	TestTrue(TEXT("Guard schedules gameplay noise even without audio"), Timers.TimerExists(Voice->Timer));

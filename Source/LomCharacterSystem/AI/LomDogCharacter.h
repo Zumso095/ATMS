@@ -37,15 +37,13 @@ public:
 	float ChaseSpeed = 375.f;
 	UPROPERTY(EditDefaultsOnly, Category="Dog|Voice", meta=(Units="cm"))
 	float BarkRadius = 2200.f;
-	UPROPERTY(EditDefaultsOnly, Category="Dog|Attack")
-	float MinThrowSpeed = 100.f;
 
 	UFUNCTION(BlueprintImplementableEvent, Category="Dog|Voice")
 	void EmitBark(float Radius);
 
 private:
 	virtual void VoicePulse() override;
-	virtual void Contact(UPrimitiveComponent* Body, AActor* Other, UPrimitiveComponent* Part, FVector Impulse, const FHitResult& Hit) override;
+	virtual void OnThrownItemImpact_Implementation(AActor* Item, FVector ImpactPoint) override;
 	UFUNCTION()
 	void ActivityChanged(FGameplayTag Previous, FGameplayTag Current);
 };

@@ -18,6 +18,7 @@ void ALomCowAIController::PrepareBehavior_Implementation(APawn* InPawn)
 	auto* Cow = Cast<ALomCowCharacter>(InPawn);
 	if (!Cow || !HasAuthority()) return;
 	LastImpact = -DBL_MAX;
+	LastOccupiedAt = -DBL_MAX;
 	ResumeAt = 0.;
 	ULomAIHabitatLibrary::ConfigureHabitat(Cow, nullptr, Cow->HomeRadius, Cow->WalkSpeed, false);
 	Cow->GetCharacterMovement()->MaxWalkSpeed = Cow->WalkSpeed;

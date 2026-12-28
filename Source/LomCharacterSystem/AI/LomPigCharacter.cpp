@@ -1,6 +1,4 @@
 #include "AI/LomPigCharacter.h"
-#include "AI/LomAIStimulusLibrary.h"
-#include "AI/LomAIIdentity.h"
 #include "AI/LomPigAIController.h"
 #include "AI/LomAIVoiceComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -10,6 +8,8 @@
 ALomPigCharacter::ALomPigCharacter()
 {
 	CreateAIComponents();
+	bReactToThrownItems = true;
+	MinimumImpactSpeed = 80.f;
 	AIControllerClass = ALomPigAIController::StaticClass();
 	GetCapsuleComponent()->InitCapsuleSize(42.f, 50.f);
 	GetCharacterMovement()->RotationRate = FRotator(0.f, 360.f, 0.f);
@@ -29,12 +29,12 @@ void ALomPigCharacter::VoicePulse()
 		? SnortRadius : SquealRadius);
 }
 
-void ALomPigCharacter::Contact(UPrimitiveComponent*, AActor* Other, UPrimitiveComponent* OtherComp, FVector Impulse, const FHitResult& Hit)
+void ALomPigCharacter::PlayerContact(APawn* Player)
 {
-	auto* AI = Cast<ALomPigAIController>(GetController());
-	if (!AI) return;
-	const APawn* Pawn = Cast<APawn>(Other);
-	const bool bPlayer = Pawn && ULomAIIdentity::IsPlayerTarget(Pawn);
-	const bool bThrown = ULomAIStimulusLibrary::IsThrownImpact(Other, OtherComp, Impulse, 80.f);
-	if (bPlayer || bThrown) AI->DirectStimulus(Other, bPlayer ? Other->GetActorLocation() : FVector(Hit.ImpactPoint));
+	if (auto* AI = Cast<ALomPigAIController>(GetController())) AI->DirectStimulus(Player, Player->GetActorLocation());
+}
+
+void ALomPigCharacter::OnThrownItemImpact_Implementation(AActor* Item, FVector ImpactPoint)
+{
+	if (auto* AI = Cast<ALomPigAIController>(GetController())) AI->DirectStimulus(Item, ImpactPoint);
 }

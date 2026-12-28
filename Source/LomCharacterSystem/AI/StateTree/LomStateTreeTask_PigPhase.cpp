@@ -7,7 +7,9 @@
 FLomStateTreeTask_PigPhase::FLomStateTreeTask_PigPhase(ELomPigPhase InPhase) : Phase(InPhase)
 {
 	bShouldCallTick = true;
+#if WITH_EDITORONLY_DATA
 	bConsideredForCompletion = false;
+#endif
 }
 
 EStateTreeRunStatus FLomStateTreeTask_PigPhase::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult&) const
@@ -45,7 +47,6 @@ void FLomStateTreeTask_PigPhase::ExitState(FStateTreeExecutionContext& Context, 
 	auto* AI = Cast<ALomPigAIController>(Data.AIController);
 	if (!AI || !IsValid(AI->Pig) || Data.PreviousSpeed <= 0.f) return;
 	if (Phase == ELomPigPhase::Guard) AI->ClearFocus(EAIFocusPriority::Gameplay);
-	if (Phase == ELomPigPhase::Escape) AI->ResetPigAggro();
 	auto* Move = AI->Pig->GetCharacterMovement();
 	Move->MaxWalkSpeed = Data.PreviousSpeed;
 	Move->bUseControllerDesiredRotation = Data.bUseControllerRotation;
@@ -87,7 +88,6 @@ void FLomStateTreeTask_PigPhase::EndReaction(ALomPigAIController& AI, AActor* Ne
 
 void FLomStateTreeTask_PigAgitated::Update(ALomPigAIController& AI, FLomPigPhaseInstanceData& Data, AActor* Nearby, double Now) const
 {
-	AI.UpdatePigAggro(Nearby);
 	if (!AI.bSevereThreat && Now - FMath::Max(Data.EnteredAt, AI.Stimuli.LastImpact) >= AI.AgitatedSeconds)
 		EndReaction(AI, Nearby);
 }
@@ -102,11 +102,9 @@ void FLomStateTreeTask_PigEscape::Update(ALomPigAIController& AI, FLomPigPhaseIn
 void FLomStateTreeTask_PigGuard::Update(ALomPigAIController& AI, FLomPigPhaseInstanceData& Data, AActor* Nearby, double Now) const
 {
 	if (Nearby) AI.RecordProximity(Nearby->GetActorLocation());
-	AI.UpdatePigAggro(Nearby);
 	if (AI.bSevereThreat) return;
 	if (!Nearby && Now - FMath::Max(AI.LastProximity, Data.EnteredAt) >= AI.GuardSeconds)
 	{
-		AI.ResetPigAggro();
 		AI.NotifyBehavior(TEXT("Jelly.AI.Pig.Quiet"));
 		return;
 	}
