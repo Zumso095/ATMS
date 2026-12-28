@@ -9,6 +9,7 @@
 figure{position:relative;isolation:isolate}#earlier{position:absolute;inset:0;height:100%;pointer-events:none;background:#0b1115}#divider{position:absolute;top:0;bottom:0;width:2px;background:#a5eeff;pointer-events:none;box-shadow:0 0 8px #08161c}
 #compare{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:0 0 15px}#compare input{flex:1 1 98px;min-width:40px;accent-color:#7be6ff;cursor:ew-resize}#compare button{font-size:13px;color:#a6e2f0;padding:6px 10px}#grip{color:#8fdaef;font-size:15px;margin-bottom:6px}#note{margin-top:5px}
 [hidden]{display:none!important}#full{white-space:nowrap}button:focus-visible,a:focus-visible{outline:2px solid #fff}
+#transport{padding:10px 15px 13px;background:#16242d;border:1px solid #304652;border-radius:6px;margin-bottom:14px}#transport strong{font-size:14px;color:#7fe2f3;font-weight:600}#frame{width:100%;margin:12px 0 9px;accent-color:#74def2;cursor:ew-resize}#transport button{padding:5px 12px;color:#d4eef5;background:#243843}#transport button:hover{background:#315162}#transport .bar,.jog{gap:7px}.jog{display:flex;flex-wrap:wrap}#transport #play{min-width:110px;background:#a0f1e2;color:#132429;font-weight:600}#tabs .sequence{color:#8cf0dc;border:1px solid #427970}#counter{font-variant-numeric:tabular-nums}input:focus-visible{outline:2px solid white}
 </style>
 <main>
 <header>ATMS &nbsp; / &nbsp; GADGET LAB <small>UNREAL ENGINE &nbsp;·&nbsp; PIE &nbsp;·&nbsp; 2 ИГРОКА</small></header>
@@ -26,7 +27,17 @@ figure{position:relative;isolation:isolate}#earlier{position:absolute;inset:0;he
 <section>
 <div class="bar"><h1 id="title"></h1><b id="asset"></b></div>
 <figure><a id="open" target="_blank" rel="noopener"><img id="photo" alt=""></a><img id="earlier" alt="Предыдущая версия" hidden><span id="divider" hidden></span></figure>
-<div id="compare" hidden><button id="now">Сейчас</button><input id="split" type="range" min="0" max="100" value="0" aria-label="Доля кадра предыдущей версии"><button id="both">Сравнить</button><button id="then">Прошлая версия</button><button id="original">Первая версия</button></div>
+<div id="transport" hidden>
+ <div class="bar"><strong id="phase"></strong><small id="counter"></small></div>
+ <input id="frame" type="range" min="0" value="0" step="1" aria-label="Кадр из Unreal Engine">
+ <div class="bar"><div class="jog">
+  <button id="prev" aria-label="Предыдущий кадр">‹</button>
+  <button id="play">Смотреть</button>
+  <button id="next" aria-label="Следующий кадр">›</button>
+  <button id="speed" title="Скорость воспроизведения">½×</button>
+ </div><div class="jog"><button id="phaseJump" hidden>К выпуску</button><button id="lift">К отпусканию ЛКМ</button></div></div>
+</div>
+<div id="compare" hidden><button id="now">Сейчас</button><input id="split" type="range" min="0" max="100" value="0" aria-label="Доля кадра предыдущей версии"><button id="both">Сравнить</button><button id="motion">До правки</button><button id="then">Ранняя версия</button><button id="original">Первая версия</button></div>
 <div class="switch"><div id="tabs"></div><a id="full" target="_blank" rel="noopener">Открыть PNG ↗</a></div>
 <p id="grip"></p>
 <p id="note"></p>
@@ -34,10 +45,12 @@ figure{position:relative;isolation:isolate}#earlier{position:absolute;inset:0;he
 </section>
 </div>
 <footer>
+<p>Вкладка «В движении» показывает последовательность игровых кадров. Время указано от начала записи в игровом мире. Стрелками можно пройти по кадрам. Кнопка «К отпусканию ЛКМ» показывает начало взмаха. У телепорта в отдельных записях показаны перенос и ранний сход с платформы.</p>
 <div class="actions"><span><kbd>E</kbd> подобрать или обменять</span><span><kbd>ЛКМ</kbd> удерживать для активации</span><span><kbd>05–08</kbd> отпустить для броска</span><span><kbd>ПКМ</kbd> отменить бросок</span></div>
 <details><summary>Карта и структура ассетов</summary>
 <p><code>/Game/Jelly/Items/Gadgets/ATMS_Gadgets/Maps/L_ATMS_GadgetTestRoom</code></p>
 <p>Предметы стоят на пронумерованных стойках. В каждой папке лежат определение предмета ID, оснащение EID и EII, набор способностей AbilitySet, игровая способность GA, актор B, поза удержания и слой ABP. Положение относительно правой руки задаётся в EID.</p>
+<p>Для гаджетов 05–08 скорость взмаха и полёта увеличена на 25%. Для проверки траектории сравните отметку на полу с местом приземления. Во вкладке «Со стороны» видна поза перед броском глазами второго игрока.</p>
 <p>Общая логика находится в <code>Shared/GA_J_GadgetTest</code>, <code>B_J_GadgetBase</code> и <code>B_J_FieldDevice</code>. Сервер управляет активацией, размещением и телепортацией. Предпросмотр броска и экранные эффекты рассчитываются у соответствующего игрока.</p>
 <p>Удерживаемые модели подогнаны под размер ладоней. Купол и телепорт раскрываются после броска. Механики восстановления здоровья, урона и маскировки от ИИ в основную игру не подключены.</p>
 </details>
@@ -57,14 +70,14 @@ const data=[
   "01",
   "Поисковик",
   "Seeker",
-  "Удерживайте ЛКМ у стены 01. Импульс идёт от зонда, цель видна через преграду. Затемнение действует на владельца.",
+  "Нажмите ЛКМ у стены 01. Импульс доходит до цели даже после отпускания кнопки. Если удерживать ЛКМ, волна повторяется каждые 7,85 с.",
   "ATMS_Search",
-  "Use Сканирование",
+  "Use Проявление",
   "Front Фронт волны",
   "Wall За стеной",
-  "Reveal Послесвечение",
-  "Across В движении",
-  "Far Дальний план",
+  "Reveal После короткого нажатия",
+  "Across Затухание",
+  "Far После импульса",
   "Client У клиента",
   "Station Модель"
  ],
@@ -75,6 +88,7 @@ const data=[
   "Наведитесь на пришельца, удерживайте ЛКМ и отведите прицел. Луч изгибается вслед за целью. Преграда, дистанция свыше 15 м или отклонение больше 45° разрывают захват.",
   "ATMS_Partner",
   "Use Захват цели",
+  "Sweep Наклон",
   "Curve Изгиб",
   "Client У клиента",
   "Station Модель"
@@ -86,6 +100,8 @@ const data=[
   "Проведите лучом по панелям при зажатой ЛКМ. Трубки вращаются вокруг общей оси. Отметки на поверхности исчезают через 9 секунд.",
   "M_D_J_Scorch",
   "Use Луч",
+  "Fade Рассеивание",
+  "Clear После выстрела",
   "Marks Следы прожига",
   "Station Модель"
  ],
@@ -105,6 +121,7 @@ const data=[
   "Бросьте гранату к кубам. Поле радиусом 2 м поднимает отмеченные объекты на 10 секунд, осколки расходятся по кругу. При входе экран синеет.",
   "ATMS_Float",
   "Field Поле",
+  "Overlap Два купола и поле",
   "Inside Изнутри",
   "Use Траектория",
   "Client Бросок клиента",
@@ -126,8 +143,10 @@ const data=[
   "CloakDome",
   "Устройство раскрывается при посадке. Купол радиусом 2 м существует 15 секунд. Войдите внутрь для проверки полноэкранного эффекта.",
   "M_PP_J_Invisible",
-  "Use Двумя руками",
+  "Use Удержание ЛКМ",
   "Field Купол",
+  "Shell Вид со стороны",
+  "Overlap Пересечение полей",
   "Inside Изнутри",
   "Station Модель"
  ],
@@ -135,13 +154,17 @@ const data=[
   "08",
   "Телепорт",
   "Teleporter",
-  "Бросьте две платформы в разные места. Останьтесь на первой на полсекунды, чтобы перейти на вторую. Для обратного перехода сойдите с площадки и зайдите снова.",
+  "Бросьте две платформы в разные места. Задержитесь на первой на полсекунды для переноса. При раннем сходе свет плавно погаснет. Для обратного перехода сойдите с площадки и зайдите снова.",
   "M_J_PortalA · M_J_PortalB",
   "Use Траектория",
   "Hold В руках",
   "Field Платформа",
-  "Flash Перенос",
-  "Transit Перед переносом",
+  "Start Вход",
+  "Transit Нарастание",
+  "Flash Пик",
+  "Exit Прибытие",
+  "Fade Затухание",
+  "End После перехода",
   "Station Модель"
  ],
  [
@@ -157,17 +180,18 @@ const data=[
 ];
 const el=id=>document.getElementById(id);
 const grip=[
- 'У каждого устройства есть свой хват. В игровых кадрах ползунок позволяет сравнить его с предыдущей версией.',
- 'Большой палец остаётся на клавише, пока идёт сканирование. Волна от излучателя подсвечивает рельеф, зелёный цвет отмечает цель.',
- 'Указательный палец держит спуск до отпускания ЛКМ или потери цели.',
- 'При выстреле правая кисть подаётся назад и возвращается на линию прицела. Левая рука свободна.',
- 'Большой палец нажимает нижнюю кнопку и возвращается под неё. Антенна слегка качается после нажатия.',
- 'Пальцы охватывают корпус по дуге. Большой палец дотягивается до верхней кнопки.',
- 'Правая ладонь поддерживает мину снизу. Левый указательный палец нажимает кнопку и уходит перед броском.',
- 'Обе ладони поддерживают основание. Каркас смещён вправо от прицела.',
- 'Сложенная площадка покоится на двух ладонях. После приземления створки раскрываются.',
+ 'В разделах 01–08 выберите «В движении», чтобы посмотреть кадры из Unreal Engine. Ползунок под статичными кадрами показывает предыдущую версию.',
+ 'За стеной свет поднимается от нижней грани цели. На каждом участке подсветка держится 4 с и гаснет ещё 1,25 с.',
+ 'Сфера наклоняется на боковых штифтах в пределах 24°. Наклон зависит от высоты прицела относительно цели. При движении в сторону изгибается луч.',
+ 'Лазер в правой руке. Дым из бокового отверстия постепенно набирает плотность и продолжает рассеиваться после выключения луча.',
+ 'Кисть держит пульт вертикально, как телефон. Три пальца поддерживают корпус сзади, большой нажимает красную кнопку.',
+ 'При зажатой ЛКМ рука уходит вниз и назад, локоть разворачивается наружу. Отпустите ЛКМ для броска снизу. ПКМ отменяет бросок.',
+ 'Правая ладонь поддерживает мину снизу. Левый указательный палец нажимает кнопку и уходит в сторону. Правая рука отводит мину вниз и назад.',
+ 'Обе руки опускают основание и подтягивают его к себе. При отпускании ЛКМ ладони выносят купол вперёд и расходятся.',
+ 'Обе ладони отводят платформу вниз и назад, затем коротким движением подают её вперёд. Вторая платформа летит в другую точку.',
  'Кисть и корпус направлены по диагонали. Игла остаётся в поле зрения.'
 ];
+const archives=["PreMotion/08_Use.png","PreMotion/08_Throw.png","PreMotion/08_Key.png","PreMotion/08_Hold.png","PreMotion/07_Use.png","PreMotion/07_Throw.png","PreMotion/07_Key.png","PreMotion/07_Hold.png","PreMotion/06_Use.png","PreMotion/06_Throw.png","PreMotion/06_Key.png","PreMotion/06_Hold.png","PreMotion/05_Use.png","PreMotion/05_Throw.png","PreMotion/05_Key.png","PreMotion/05_Hold.png","PreMotion/05_Client.png","PreMotion/04_Use.png","PreMotion/04_Key.png","PreMotion/04_Hold.png","PreMotion/03_Use.png","PreMotion/03_Marks.png","PreMotion/03_Key.png","PreMotion/03_Hold.png","PreMotion/02_Use.png","PreMotion/02_Key.png","PreMotion/02_Hold.png","PreMotion/02_Curve.png","PreMotion/02_Client.png","PreMotion/01_Wall.png","PreMotion/01_Use.png","PreMotion/01_Reveal.png","PreMotion/01_Key.png","PreMotion/01_Hold.png","PreMotion/01_Front.png","PreMotion/01_Far.png","PreMotion/01_Client.png","PreMotion/01_Across.png","Previous/View09.png","Previous/09_Hold.png","Previous/08_Use.png","Previous/08_Transit.png","Previous/08_Throw.png","Previous/08_Hold.png","Previous/08_Flash.png","Previous/08_Field.png","Previous/07_Use.png","Previous/07_Throw.png","Previous/07_Inside.png","Previous/07_Hold.png","Previous/07_Field.png","Previous/06_Use.png","Previous/06_Throw.png","Previous/06_Key.png","Previous/06_Hold.png","Previous/06_Field.png","Previous/05_Use.png","Previous/05_Throw.png","Previous/05_Inside.png","Previous/05_Hold.png","Previous/05_Field.png","Previous/05_Client.png","Previous/04_Use.png","Previous/04_Key.png","Previous/04_Hold.png","Previous/03_Use.png","Previous/03_Marks.png","Previous/03_Hold.png","Previous/02_Use.png","Previous/02_Hold.png","Previous/02_Curve.png","Previous/02_Client.png","Previous/01_Use.png","Previous/01_Key.png","Previous/01_Hold.png","Before/01_Use.png","Before/02_Client.png","Before/02_Curve.png","Before/02_Use.png","Before/03_Marks.png","Before/03_Use.png","Before/04_Use.png","Before/05_Client.png","Before/05_Field.png","Before/05_Inside.png","Before/05_Use.png","Before/06_Field.png","Before/06_Use.png","Before/07_Field.png","Before/07_Inside.png","Before/07_Use.png","Before/08_Field.png","Before/08_Flash.png","Before/08_Use.png","Before/09_Hold.png"];
 let current='',hasEarlier=false,archive='Previous/';
 function compare(v){
  const n=hasEarlier?Number(v):0;
@@ -186,26 +210,114 @@ function showArchive(folder){
  compare(100);
 }
 el('original').onclick=()=>showArchive('Before/');
+el('motion').onclick=()=>showArchive('PreMotion/');
 el('then').onclick=()=>showArchive('Previous/');el('now').onclick=()=>compare(0);el('both').onclick=()=>compare(50);
+const sequences={"01":{"ms":[0,203,278,453,617,793,968,1127,1297,1466,1631,1891,2827,3709,4600,5495,6380,7271],"down":203,"up":1864,"launch":-1},"02":{"ms":[0,198,368,591,828,1057,1288,1516,1753,1982,2211,2439,2684,2882,3163,3355,3517,3669],"down":198,"up":3141,"launch":-1},"03":{"ms":[0,76,192,310,421,538,620,807,884,989,1119,1229,1332,1442,1550,1654,1767,1872,1977],"down":76,"up":968,"launch":-1},"04":{"ms":[0,46,121,192,267,342,416,487,569,631,694,757,823,884,949],"down":46,"up":471,"launch":-1},"05":{"ms":[0,86,158,245,337,429,521,614,708,837,914,973,1033,1095,1152,1216,1272,1336,1396,1455,1520,1575,1638],"down":86,"up":815,"launch":10},"06":{"ms":[0,87,150,245,341,433,523,613,704,833,907,970,1033,1088,1150,1211,1267,1329,1391,1454,1516,1571,1635],"down":87,"up":811,"launch":11},"07":{"ms":[0,93,149,247,340,432,521,618,705,849,932,1002,1059,1111,1172,1235,1293,1356,1421,1478,1544,1599,1663],"down":93,"up":832,"launch":10},"08":{"ms":[0,86,154,241,335,426,519,611,709,836,915,972,1030,1094,1150,1212,1275,1332,1395,1456,1513,1578,1635],"down":86,"up":814,"launch":10}};
+const portalClips={"Gate":{"ms":[0,92,118,174,230,286,338,394,444,489,535,572,623,680,738,800,856,915,976,1034,1092,1176],"down":0,"up":535,"launch":10,"name":"Gate","end":20},"Step":{"ms":[0,85,119,162,220,275,320,364,414,467,524,591,664,774],"down":0,"up":320,"launch":6,"name":"Step","end":11}};
+let reel=null,frame=0,timer=0,rate=.5,cache=[];
+function pause(){
+ clearTimeout(timer);
+ timer=0;
+ el('play').textContent='Смотреть';
+}
+function leaveReel(){
+ pause();
+ reel=null;
+ cache=[];
+ el('transport').hidden=true;
+}
+function showFrame(n){
+ if(!reel)return;
+ const {id,title,ms,up,down}=reel;
+ frame=Math.max(0,Math.min(n,ms.length-1));
+ el('frame').value=frame;
+ const rel=ms[frame]-up;
+ const stage=reel.name?(frame===0?'Вход':frame<reel.launch?'Нарастание':frame===reel.launch?(reel.name==='Gate'?'Перенос':'Сход'):frame<reel.end?'Затухание':'Завершено'):ms[frame]<down?'В покое':rel<0?(
+   +id>4?(ms[frame]-down<420?'Подготовка':'Замах'):(id==='01'?(frame<6?'Волна':frame<10?'Проявление':'Подсветка'):'ЛКМ зажата')
+ ): (+id>4?(frame<reel.launch?'Взмах':rel<300?'Выпуск':'Возврат'):id==='03'?'Рассеивание':id==='01'?(frame<15?'Послесвечение':frame<17?'Затухание':'Завершено'):'ЛКМ отпущена');
+ const caption=String(frame+1).padStart(2,'0')+' / '+ms.length+'   ·   '+(ms[frame]/1000).toFixed(2).replace('.',',')+' с';
+ el('counter').textContent=caption;
+ el('phase').textContent=stage;
+ el('frame').setAttribute('aria-valuetext',stage+' · '+caption);
+ current=cache[frame].getAttribute('src');
+ el('open').href=el('full').href=el('photo').src=current;
+ el('photo').alt=title+' — '+stage+', кадр '+(frame+1);
+}
+function advance(){
+ const {ms}=reel;
+ el('play').textContent='Пауза';
+ if(frame===ms.length-1){pause();return}
+ timer=setTimeout(()=>{showFrame(frame+1);advance()},Math.max(20,(ms[frame+1]-ms[frame])/rate));
+}
+function startReel(id,title,clip){
+ hasEarlier=false;
+ compare(0);
+ el('compare').hidden=true;
+ el('transport').hidden=false;
+ reel={id,title,...(clip||sequences[id])};
+ el('lift').textContent=clip?(clip.name==='Gate'?'К переносу':'К сходу'):'К отпусканию ЛКМ';
+ const jump=el('phaseJump');
+ jump.hidden=!!clip||id!=='01' && reel.launch<0;
+ jump.textContent=id==='01'?'К проявлению':'К выпуску';
+ jump.onclick=()=>{pause();showFrame(id==='01'?7:reel.launch)};
+ el('frame').max=reel.ms.length-1;
+ cache=reel.ms.map((_,k)=>{
+   const pic=new Image();
+   pic.src='Motion/'+id+'_'+(clip?clip.name+'_':'')+String(k).padStart(2,'0')+'.png';
+   return pic;
+ });
+ showFrame(0);
+ if(!matchMedia('(prefers-reduced-motion: reduce)').matches)advance();
+}
+el('frame').oninput=e=>{pause();showFrame(Number(e.target.value))};
+el('prev').onclick=()=>{pause();showFrame(frame-1)};
+el('next').onclick=()=>{pause();showFrame(frame+1)};
+el('play').onclick=()=>{
+ if(timer){pause();return}
+ if(frame===reel.ms.length-1)showFrame(0);
+ advance();
+};
+el('speed').onclick=()=>{
+ rate=rate===.5?1:rate===1 ? .25 : .5;
+ el('speed').textContent=rate===1?'1×':rate===.25?'¼×':'½×';
+ if(timer){pause();advance()}
+};
+el('lift').onclick=()=>{pause();showFrame(reel.ms.findIndex(t=>t>=reel.up))};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
+
 function render(){
- const i=Math.max(0,data.findIndex(r=>r[0]===(location.hash.slice(1)||'01')));
+ leaveReel();
+ const i=Math.max(0,data.findIndex(r=>r[0]===(location.hash.slice(1).split('/')[0]||'01')));
  const [id,title,asset,note,ref,...frames]=data[i];
  if(i>0&&i<8)frames.splice(1,0,'Hold В покое');
  if(i>0&&i<9)frames.splice(2,0,'Key '+['','Нажатие','Спуск','Отдача','Нажатие','Взведение','Нажатие','Подготовка','Подготовка'][i]);
- if(i>=5&&i<=8)frames.splice(frames.length-1,0,'Throw Бросок');
+ if(i>=5&&i<=8){
+   const order=['Hold','Key','Draw','Throw','Observer','Use'];
+   frames.push('Draw Замах','Throw Выпуск','Observer Со стороны');
+   const rank=f=>{const n=order.indexOf(f.split(' ')[0]);return n<0?order.length:n};
+   frames.sort((a,b)=>rank(a)-rank(b));
+ }
  el('grip').textContent=grip[i];
  [...document.querySelectorAll('nav a')].forEach((a,k)=>a.setAttribute('aria-current',k===i));
  el('title').textContent=title;el('asset').textContent=asset;el('note').textContent=note;el('ref').textContent=ref;
  const tabs=el('tabs');tabs.replaceChildren();
+ if(sequences[id]) frames.splice(1,0,'Replay ▶ В движении');
+ if(id==='08')frames.splice(2,0,'Gate ▶ Переход','Step ▶ Ранний сход');
  frames.forEach((f,j)=>{
   const [file,...words]=f.split(' '), label=words.join(' '), url=['Network','View09'].includes(file)?file+'.png':id+'_'+file+'.png';
   const btn=document.createElement('button');btn.textContent=label;
+  if(file==='Replay'||portalClips[file])btn.classList.add('sequence');
   btn.onclick=()=>{
+   leaveReel();
    [...tabs.children].forEach(b=>b.classList.toggle('on',b===btn));
+   if(file==='Replay'||portalClips[file]){startReel(id,title,portalClips[file]);return}
    current=url;el('photo').src=url;el('photo').alt=title+' — '+label;
-   archive='Previous/';
-   hasEarlier=i>0&&!(id==='01'&&file==='Client')&&!['Station','Front','Wall','Reveal','Across','Far'].includes(file)&&(file!=='Key'||[1,4,6].includes(i));
-   el('original').hidden=!hasEarlier||['View09','Transit','Key','Throw'].includes(file)||(file==='Hold'&&id!=='09');
+   const versions=archives.filter(path=>path.endsWith('/'+current)).map(path=>path.split('/')[0]+'/');
+   hasEarlier=versions.length>0;
+   archive=versions[0]||'';
+   el('motion').hidden=!versions.includes('PreMotion/');
+   el('then').hidden=!versions.includes('Previous/');
+   el('original').hidden=!versions.includes('Before/');
    if(hasEarlier){
      el('earlier').src=archive+current;
      el('earlier').alt='Предыдущая версия';
@@ -214,7 +326,9 @@ function render(){
    el('compare').hidden=!hasEarlier;
    compare(0);
   };
-  tabs.append(btn);if(j===0)btn.click();
+  tabs.append(btn);
+  const selected=id==='08'&&location.hash.endsWith('/gate')?2:id==='08'&&location.hash.endsWith('/step')?3:location.hash.endsWith('/frames')&&sequences[id]?1:0;
+  if(j===selected)btn.click();
  });
 }
 addEventListener('hashchange',render);render();
