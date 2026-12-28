@@ -7,8 +7,11 @@
 #include "AI/LomIdleActivity.h"
 #include "AI/LomAIController.h"
 #include "AI/LomPigAIController.h"
+#include "Abilities/GameplayAbility.h"
 #include "GameplayEffect.h"
 #include "Components/StateTreeAIComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -16,6 +19,36 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Misc/ScopeExit.h"
+#include "UObject/UnrealType.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLomAnimalConcernTest, "Lom.AI.Contracts.AnimalConcern",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLomAnimalConcernTest::RunTest(const FString& Parameters)
+{
+	FLomAnimalConcern Meter;
+	Meter.WalkSeconds = 10.f;
+	const float Walk = Meter.Contribution(0.f, true, false, false, false, 1.f);
+	const float Near = Meter.Contribution(1.f, true, false, false, false, 1.f);
+	TestTrue(TEXT("Proximity accelerates concern"), Near > Walk);
+	TestTrue(TEXT("Sprint is faster"), Meter.Contribution(0.f, true, true, false, false, 1.f) > Walk);
+	TestEqual(TEXT("Held sprint input while standing"), Meter.Contribution(1.f, false, true, false, false, 1.f), 0.f);
+	TestTrue(TEXT("Carrying an object is an action"), Meter.Contribution(0.f, false, false, true, false, 1.f) > 0.f);
+	TestFalse(TEXT("Two players below threshold"), Meter.Advance(Near + Walk, true, 1.f));
+	TestEqual(TEXT("Linear addition"), Meter.Level, .3f);
+	Meter.Advance(0.f, true, 4.f);
+	TestEqual(TEXT("Still player holds concern"), Meter.Level, .3f);
+	TestFalse(TEXT("Reveal contributes once"), Meter.Advance(Meter.Contribution(0.f, false, false, false, true, .2f), true, .2f));
+	TestTrue(TEXT("Throw crosses threshold"), Meter.Advance(Meter.ThrowBoost, true, 0.f));
+	TestFalse(TEXT("No repeated trigger at saturation"), Meter.Advance(Near, true, .2f));
+	Meter.Advance(0.f, false, Meter.CooldownSeconds * .5f);
+	TestEqual(TEXT("Cooling after exit"), Meter.Level, .5f);
+	Meter.Advance(0.f, false, Meter.CooldownSeconds);
+	TestEqual(TEXT("Cooling clamps at zero"), Meter.Level, 0.f);
+	Meter.Reset();
+	TestEqual(TEXT("Possession reset preserves tuning"), Meter.WalkSeconds, 10.f);
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLomAIContractTest, "Lom.AI.Contracts.IdentityAndSnap",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -45,6 +78,16 @@ bool FLomAIContractTest::RunTest(const FString& Parameters)
 	if (!Source || !Target) return false;
 	Target->Tags.Add(TEXT("Cat"));
 	TestTrue(TEXT("Legacy predator"), ULomAIIdentity::IsFarmPredator(Target));
+	TestTrue(TEXT("Cat alarms farm animals"), ULomAIIdentity::IsGuardThreat(Target));
+	Target->Tags = {TEXT("Jelly.AI.Species.Worker"), TEXT("Hostile")};
+	Source->Tags = {TEXT("Jelly.AI.Species.Chicken")};
+	TestTrue(TEXT("Worker's noise is excluded for livestock"), ULomAIIdentity::IgnoresHumanNPC(Source, Target));
+	Source->Tags.Reset();
+	TestFalse(TEXT("Other listeners retain their policy"), ULomAIIdentity::IgnoresHumanNPC(Source, Target));
+	TestTrue(TEXT("Human worker"), ULomAIIdentity::IsHumanNPC(Target));
+	TestFalse(TEXT("Even hostile workers cannot start Guard"), ULomAIIdentity::IsGuardThreat(Target));
+	Target->Tags = {TEXT("Jelly.AI.Faction.Player")};
+	TestTrue(TEXT("Player starts Guard"), ULomAIIdentity::IsGuardThreat(Target));
 	Target->Tags = {TEXT("Jelly.AI.Species.Pig"), TEXT("Jelly.AI.Faction.Neutral")};
 	TestFalse(TEXT("Neutral animal"), ULomAIIdentity::IsGuardThreat(Target));
 	auto* EffectClass = LoadClass<UGameplayEffect>(nullptr,
@@ -62,6 +105,21 @@ bool FLomAIContractTest::RunTest(const FString& Parameters)
 	Animal->FinishSpawning(FTransform::Identity);
 	auto* ASC = Animal->GetAbilitySystemComponent();
 	if (!TestNotNull(TEXT("AI ability system"), ASC)) return false;
+	const auto Invisible = FGameplayTag::RequestGameplayTag(TEXT("Jelly.Ability.Invisible"));
+	ASC->AddLooseGameplayTag(Invisible);
+	TestTrue(TEXT("Base invisibility protects against livestock"), ULomAIStimulusLibrary::IsInvisibleTo(Source, Animal));
+	Source->Tags = {TEXT("Jelly.AI.Species.Dog")};
+	TestFalse(TEXT("Basic cloak does not fool dogs"), ULomAIStimulusLibrary::IsInvisibleTo(Source, Animal));
+	auto* Cloak = LoadClass<UGameplayAbility>(nullptr, TEXT("/Game/Jelly/Character/Ability/Invisible/GA_J_Ivisible.GA_J_Ivisible_C"));
+	if (!TestNotNull(TEXT("Cloak ability"), Cloak)) return false;
+	FGameplayAbilitySpec Upgrade(Cloak, 2);
+	Upgrade.GetDynamicSpecSourceTags().AddTag(FGameplayTag::RequestGameplayTag(TEXT("Jelly.Input.Invise")));
+	const auto Handle = ASC->GiveAbility(Upgrade);
+	TestTrue(TEXT("Upgraded cloak protects against dogs"), ULomAIStimulusLibrary::IsInvisibleTo(Source, Animal));
+	ASC->RemoveLooseGameplayTag(Invisible);
+	TestFalse(TEXT("Grant without active cloak never hides a player"), ULomAIStimulusLibrary::IsInvisibleTo(Source, Animal));
+	ASC->ClearAbility(Handle);
+	Source->Tags.Reset();
 	const auto Sprint = FGameplayTag::RequestGameplayTag(TEXT("GameplayCue.Sprint"));
 	auto SprintBonus = [&] { return ULomAIStimulusLibrary::VisibleAggroRate(Source, Animal, 100., 0., 0., 30., 0.); };
 	TestEqual(TEXT("Max speed alone gives no sprint aggro"), SprintBonus(), 0.);
@@ -106,7 +164,8 @@ bool FLomAIIdentityAssetsTest::RunTest(const FString& Parameters)
 			TestTrue(*Name, NPC->AIControllerClass && NPC->AIControllerClass->IsChildOf(ALomAIController::StaticClass()));
 		}
 		TestEqual(*Name, ULomAIIdentity::Species(NPC).ToString(), FString(TEXT("Jelly.AI.Species.")) + Name);
-		TestEqual(*Name, ULomAIIdentity::IsGuardThreat(NPC), Name == TEXT("Hunter") || Name == TEXT("Dog"));
+		TestEqual(*Name, ULomAIIdentity::IsHumanNPC(NPC), Name == TEXT("Hunter"));
+		TestEqual(*Name, ULomAIIdentity::IsGuardThreat(NPC), Name == TEXT("Dog"));
 		TestEqual(*Name, ULomAIIdentity::IsFarmPredator(NPC), Name == TEXT("Dog"));
 	}
 	return true;
@@ -178,6 +237,25 @@ bool FLomAnimalKnockTest::RunTest(const FString& Parameters)
 		AI->GetComponents(Trees);
 		if (!TestEqual(Name + TEXT(" exactly one StateTree"), Trees.Num(), 1)) continue;
 		auto* Brain = Trees[0];
+		// Exercise the saved component template and the real Blueprint timer entry on the possessed pawn.
+		auto* ManagerClass = LoadClass<UActorComponent>(nullptr,
+			TEXT("/Game/Jelly/AI/Components/BP_AggroManagerComponent.BP_AggroManagerComponent_C"));
+		auto* Manager = ManagerClass ? AI->GetComponentByClass(ManagerClass) : nullptr;
+		if (TestNotNull(Name + TEXT(" default aggro manager"), Manager))
+		{
+			auto* Mode = FindFProperty<FBoolProperty>(ManagerClass, TEXT("UseAnimalConcern"));
+			auto* Meter = FindFProperty<FStructProperty>(ManagerClass, TEXT("Concern"));
+			auto* Update = Manager->FindFunction(TEXT("UpdateAggroTable"));
+			const bool bNeutral = Name != TEXT("Dog");
+			if (Mode) TestEqual(Name + TEXT(" manager mode"), Mode->GetPropertyValue_InContainer(Manager), bNeutral);
+			if (TestTrue(TEXT("Manager contract"), Mode && Meter && Meter->Struct == FLomAnimalConcern::StaticStruct() &&
+				Update && Update->ParmsSize == 0))
+			{
+				Manager->ProcessEvent(Update, nullptr);
+				const auto* Data = Meter->ContainerPtrToValuePtr<FLomAnimalConcern>(Manager);
+				TestEqual(Name + TEXT(" samples concern only for livestock"), Data->Observer.Get() == Pawn, bNeutral);
+			}
+		}
 		TestTrue(Name + TEXT(" Blueprint-owned tree"), Brain->CreationMethod == EComponentCreationMethod::SimpleConstructionScript);
 		if (!TestTrue(Name + TEXT(" running"), Brain && Brain->IsRunning())) continue;
 		// Advance only this tree. No map, NavMesh, world simulation or player is needed.
@@ -211,6 +289,32 @@ bool FLomAnimalKnockTest::RunTest(const FString& Parameters)
 	}
 	return true;
 }
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLomAnimalImpactRoutingTest, "Lom.AI.Contracts.AnimalImpacts",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLomAnimalImpactRoutingTest::RunTest(const FString& Parameters)
+{
+	TestFalse(TEXT("Other NPCs must opt in"), GetDefault<ALomAICharacter>()->bReactToThrownItems);
+	for (const TCHAR* Species : {TEXT("Chicken"), TEXT("Cow"), TEXT("Pig"), TEXT("Dog")})
+	{
+		const FString Name(Species);
+		const FString Path = FString::Printf(TEXT("/Game/Jelly/AI/Enemies/%s/BP_J_%s.BP_J_%s_C"), Species, Species, Species);
+		auto* Class = LoadClass<ALomAICharacter>(nullptr, *Path);
+		if (!TestNotNull(*Path, Class)) continue;
+		const auto* Animal = Class->GetDefaultObject<ALomAICharacter>();
+		TestTrue(Name + TEXT(" listens for thrown items"), Animal->bReactToThrownItems);
+		const float Threshold = (Name == TEXT("Pig") || Name == TEXT("Cow")) ? 80.f : 100.f;
+		TestEqual(Name + TEXT(" preserves impact threshold"), Animal->MinimumImpactSpeed, Threshold);
+		TestTrue(Name + TEXT(" movement capsule stays Pawn"), Animal->GetCapsuleComponent()->GetCollisionObjectType() == ECC_Pawn);
+		const auto* Mesh = Animal->GetMesh();
+		TestTrue(Name + TEXT(" has a query mesh with a physics asset"), Mesh && Mesh->GetPhysicsAsset() &&
+			Mesh->GetCollisionEnabled() == ECollisionEnabled::QueryOnly);
+		if (Name == TEXT("Chicken"))
+			TestTrue(TEXT("Chicken implements its Blueprint reaction"), Class->IsFunctionImplementedInScript(TEXT("OnThrownItemImpact")));
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLomAnimalImpactTest, "Lom.AI.Contracts.ThrownImpact",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

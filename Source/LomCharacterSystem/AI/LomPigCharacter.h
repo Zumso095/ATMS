@@ -36,5 +36,6 @@ public:
 
 private:
 	virtual void VoicePulse() override;
-	virtual void Contact(UPrimitiveComponent* HitComponent, AActor* Other, UPrimitiveComponent* OtherComp, FVector Impulse, const FHitResult& Hit) override;
+	virtual void PlayerContact(APawn* Player) override;
+	virtual void OnThrownItemImpact_Implementation(AActor* Item, FVector ImpactPoint) override;
 };

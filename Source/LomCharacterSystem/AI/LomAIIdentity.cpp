@@ -1,6 +1,7 @@
 #include "AI/LomAIIdentity.h"
 #include "GameplayTagAssetInterface.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/Controller.h"
 
 namespace
 {
@@ -79,10 +80,27 @@ bool ULomAIIdentity::IsFarmPredator(const AActor* Subject)
 	return Kind.MatchesTag(Cat) || Kind.MatchesTag(Dog);
 }
 
+bool ULomAIIdentity::IsHumanNPC(const AActor* Subject)
+{
+	static const auto Hunter = FGameplayTag::RequestGameplayTag(TEXT("Jelly.AI.Species.Hunter"));
+	static const auto Worker = FGameplayTag::RequestGameplayTag(TEXT("Jelly.AI.Species.Worker"));
+	const auto Kind = Species(Subject);
+	return Kind.MatchesTag(Hunter) || Kind.MatchesTag(Worker);
+}
+
+bool ULomAIIdentity::IgnoresHumanNPC(const AActor* Observer, const AActor* Source)
+{
+	if (const auto* Controller = Cast<AController>(Observer)) Observer = Controller->GetPawn();
+	if (const auto* Controller = Cast<AController>(Source)) Source = Controller->GetPawn();
+	if (!IsHumanNPC(Source)) return false;
+	static const auto Pig = FGameplayTag::RequestGameplayTag(TEXT("Jelly.AI.Species.Pig"));
+	static const auto Cow = FGameplayTag::RequestGameplayTag(TEXT("Jelly.AI.Species.Cow"));
+	static const auto Pigeon = FGameplayTag::RequestGameplayTag(TEXT("Jelly.AI.Species.Pigeon"));
+	const auto Kind = Species(Observer);
+	return IsChicken(Observer) || IsFarmPredator(Observer) || Kind.MatchesTag(Pig) || Kind.MatchesTag(Cow) || Kind.MatchesTag(Pigeon);
+}
+
 bool ULomAIIdentity::IsGuardThreat(const AActor* Subject)
 {
-	static const auto Hostile = FGameplayTag::RequestGameplayTag(TEXT("Jelly.AI.Faction.Hostile"));
-	static const auto Player = FGameplayTag::RequestGameplayTag(TEXT("Jelly.AI.Faction.Player"));
-	const auto Team = Faction(Subject);
-	return Team.MatchesTag(Hostile) || Team.MatchesTag(Player);
+	return IsPlayerTarget(Subject) || IsFarmPredator(Subject);
 }

@@ -24,6 +24,9 @@ struct LOMCHARACTERSYSTEM_API FLomDogBranchData
 	bool bOnSpline = false;
 	bool bApproaching = false;
 	bool bCheckingCover = false;
+	bool bTurningToContact = false;
+	bool bUseControllerRotation = false;
+	bool bOrientToMovement = false;
 	bool bTriedAlternate = false;
 	bool Reached(const FVector& Feet, double Radius) const
 	{
@@ -32,6 +35,7 @@ struct LOMCHARACTERSYSTEM_API FLomDogBranchData
 			FMath::Abs(Feet.Z - Destination.Z) <= 120.;
 	}
 	void StartSearch(ALomDogAIController& AI, double Now, bool bTrack);
+	void BuildSearchPoints(const ALomDogAIController& AI, bool bTrack);
 	void NextSearchPoint(ALomDogAIController& AI, double Now);
 	uint32 SearchRevision = 0;
 	TArray<FVector> SearchPoints;
@@ -75,5 +79,14 @@ struct LOMCHARACTERSYSTEM_API FLomStateTreeTask_DogPatrol : public FLomDogBranch
 	FLomStateTreeTask_DogPatrol() : FLomDogBranch(ELomDogMode::Patrol) {}
 	static bool PostQuiet(double Now, bool bAlone, float Seconds, double& Deadline);
 	virtual void Start(ALomDogAIController& AI, FLomDogBranchData&, double) const override;
+	virtual void Update(ALomDogAIController& AI, FLomDogBranchData&, double Now) const override;
+};
+
+USTRUCT(meta=(DisplayName="Dog Observe", Category="AI|Dog"))
+struct LOMCHARACTERSYSTEM_API FLomStateTreeTask_DogObserve : public FLomDogBranch
+{
+	GENERATED_BODY()
+	FLomStateTreeTask_DogObserve() : FLomDogBranch(ELomDogMode::Observe) {}
+	virtual void Start(ALomDogAIController& AI, FLomDogBranchData&, double Now) const override;
 	virtual void Update(ALomDogAIController& AI, FLomDogBranchData&, double Now) const override;
 };

@@ -60,7 +60,9 @@ bool FLomPigAssetsTest::RunTest(const FString& Parameters)
 	for (const TCHAR* Phase : {TEXT("Idle"), TEXT("Guard"), TEXT("Agitated"), TEXT("Escape")})
 	{
 		const auto* Cue = Pig->Voice->FindCue(FGameplayTag::RequestGameplayTag(FName(FString(TEXT("Jelly.AI.Voice.")) + Phase)));
-		if (TestNotNull(Phase, Cue)) TestEqual(TEXT("Idle is quiet"), Cue->bEmitGameplayNoise, FString(Phase) != TEXT("Idle"));
+		if (TestNotNull(Phase, Cue))
+			TestEqual(TEXT("Only a squeal can alert people"), Cue->bEmitGameplayNoise,
+				FString(Phase) == TEXT("Agitated") || FString(Phase) == TEXT("Escape"));
 	}
 	auto* Profile = LoadObject<ULomIdleProfile>(nullptr, TEXT("/Game/Jelly/AI/Enemies/Pig/Data/DA_PigIdle.DA_PigIdle"));
 	if (!TestNotNull(TEXT("Idle profile"), Profile)) return false;

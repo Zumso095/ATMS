@@ -37,6 +37,10 @@ public:
 	UPROPERTY(Transient, BlueprintReadOnly, Category="AI|Behavior")
 	float BiteAlpha = 0.f;
 
+	/** Blend from the lunge to the sustained hold within the bite pose. */
+	UPROPERTY(Transient, BlueprintReadOnly, Category="AI|Behavior")
+	float MaulAlpha = 0.f;
+
 	UPROPERTY(Transient, BlueprintReadOnly, Category="AI|Behavior")
 	float SniffAlpha = 0.f;
 
@@ -64,6 +68,8 @@ public:
 
 private:
 	friend class FLomActivityTurnTest;
+	friend class FLomActivityBitePoseTest;
+	void UpdateBehavior(FGameplayTag State, float DeltaSeconds);
 	void UpdateLocomotion(float Speed, float Yaw, float YawRateLimit, float DeltaSeconds);
 
 	TOptional<float> PreviousYaw;

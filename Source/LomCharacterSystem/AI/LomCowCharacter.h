@@ -21,9 +21,6 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cow", meta=(ClampMin="1", Units="cm"))
 	float MooRadius = 1500.f;
 
-	UPROPERTY(EditDefaultsOnly, Category="Cow", meta=(ClampMin="0"))
-	float MinimumImpactSpeed = 80.f;
-
 	UFUNCTION(BlueprintImplementableEvent, Category="Cow")
 	void EmitCowNoise(float Radius);
 
@@ -31,5 +28,6 @@ public:
 
 private:
 	virtual void VoicePulse() override;
-	virtual void Contact(UPrimitiveComponent* Body, AActor* Other, UPrimitiveComponent* OtherBody, FVector Impulse, const FHitResult& Hit) override;
+	virtual void PlayerContact(APawn* Player) override;
+	virtual void OnThrownItemImpact_Implementation(AActor* Item, FVector ImpactPoint) override;
 };

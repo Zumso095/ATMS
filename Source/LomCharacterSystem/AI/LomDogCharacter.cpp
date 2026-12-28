@@ -1,5 +1,4 @@
 #include "AI/LomDogCharacter.h"
-#include "AI/LomAIStimulusLibrary.h"
 #include "AI/LomDogAIController.h"
 #include "AI/LomIdleActivity.h"
 #include "Components/CapsuleComponent.h"
@@ -8,6 +7,7 @@
 ALomDogCharacter::ALomDogCharacter()
 {
 	CreateAIComponents();
+	bReactToThrownItems = true;
 	Tags.AddUnique(TEXT("Dog"));
 	AIControllerClass = ALomDogAIController::StaticClass();
 	GetCapsuleComponent()->InitCapsuleSize(35.f, 49.f);
@@ -37,9 +37,7 @@ void ALomDogCharacter::ActivityChanged(FGameplayTag, FGameplayTag Current)
 	if (auto* AI = Cast<ALomDogAIController>(GetController())) AI->RefreshSenses(Current);
 }
 
-void ALomDogCharacter::Contact(UPrimitiveComponent*, AActor* Other, UPrimitiveComponent* Part, FVector Impulse, const FHitResult& Hit)
+void ALomDogCharacter::OnThrownItemImpact_Implementation(AActor* Item, FVector ImpactPoint)
 {
-	auto* AI = Cast<ALomDogAIController>(GetController());
-	if (AI && ULomAIStimulusLibrary::IsThrownImpact(Other, Part, Impulse, MinThrowSpeed))
-		AI->Provoke(Other, Hit.ImpactPoint, true);
+	if (auto* AI = Cast<ALomDogAIController>(GetController())) AI->Provoke(Item, ImpactPoint, true);
 }

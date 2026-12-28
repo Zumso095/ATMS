@@ -38,13 +38,30 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Abilities")
 	TObjectPtr<ULomAbilitySet> AbilitySet;
 
+	/** Opt in only for species that react to direct item impacts. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Impacts")
+	bool bReactToThrownItems = false;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Impacts", meta=(EditCondition="bReactToThrownItems", ClampMin="0", Units="cm/s"))
+	float MinimumImpactSpeed = 100.f;
+
 protected:
 	/** Native species preserve the serialized component names. BP species may supply their own templates. */
 	void CreateAIComponents();
 	virtual void VoicePulse() {}
-	virtual void Contact(UPrimitiveComponent* Body, AActor* Other, UPrimitiveComponent* Part, FVector Impulse, const FHitResult& Hit) {}
+	virtual void PlayerContact(APawn* Player) {}
+
+	/** Confirmed server contact. The species decides how to report it to its controller. */
+	UFUNCTION(BlueprintNativeEvent, BlueprintAuthorityOnly, Category="AI|Impacts")
+	void OnThrownItemImpact(AActor* Item, FVector ImpactPoint);
+	virtual void OnThrownItemImpact_Implementation(AActor* Item, FVector ImpactPoint) {}
 
 private:
+	// One light pickup can touch several bones on consecutive physics steps.
+	TMap<TWeakObjectPtr<AActor>, double> RecentProbeHits;
+	UFUNCTION()
+	void HandleContact(UPrimitiveComponent* Body, AActor* Other, UPrimitiveComponent* Part, FVector Impulse, const FHitResult& Hit);
+
 	UPROPERTY(Replicated)
 	FGameplayTag BehaviorState;
 
@@ -53,6 +70,4 @@ private:
 
 	UFUNCTION()
 	void HandleVoice();
-	UFUNCTION()
-	void HandleContact(UPrimitiveComponent* Body, AActor* Other, UPrimitiveComponent* Part, FVector Impulse, const FHitResult& Hit);
 };

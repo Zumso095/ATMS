@@ -18,7 +18,11 @@ TMap<int32,int32> ULomDogPackSubsystem::Match(TArray<FLomDogBid> Bids)
 	Bids.StableSort([](const FLomDogBid& A, const FLomDogBid& B)
 	{
 		if (A.bLocked != B.bLocked) return A.bLocked;
-		return A.Score > B.Score;
+		if (A.bDeferForRotation != B.bDeferForRotation) return !A.bDeferForRotation;
+		const double PriorityA = A.Score + A.Retention;
+		const double PriorityB = B.Score + B.Retention;
+		if (PriorityA != PriorityB) return PriorityA > PriorityB;
+		return A.Retention > B.Retention;
 	});
 	TMap<int32,int32> Owners;
 	TSet<int32> Locked;
@@ -35,15 +39,27 @@ TMap<int32,int32> ULomDogPackSubsystem::Match(TArray<FLomDogBid> Bids)
 	{
 		if (Locked.Contains(Dog) || Tried.Contains(Dog)) return false;
 		Tried.Add(Dog);
-		for (const auto& B : Bids)
-			if (B.Dog == Dog && !Owners.Contains(B.Player)) { Owners.Add(B.Player, Dog); return true; }
+		const FLomDogBid* Deferred = nullptr;
 		for (const auto& B : Bids)
 		{
-			if (B.Dog == Dog && Self(Self, Owners.FindChecked(B.Player), Tried))
+			if (B.Dog != Dog) continue;
+			if (B.bDeferForRotation) { Deferred = &B; continue; }
+			if (!Owners.Contains(B.Player)) { Owners.Add(B.Player, Dog); return true; }
+		}
+		for (const auto& B : Bids)
+		{
+			if (B.Dog == Dog && !B.bDeferForRotation && Self(Self, Owners.FindChecked(B.Player), Tried))
 			{
 				Owners.Add(B.Player, Dog);
 				return true;
 			}
+		}
+		// A committed attacker or a dog with only one contact can make the alternative
+		// unavailable. Do not leave a free player unassigned in that case.
+		if (Deferred && !Owners.Contains(Deferred->Player))
+		{
+			Owners.Add(Deferred->Player, Dog);
+			return true;
 		}
 		return false;
 	};

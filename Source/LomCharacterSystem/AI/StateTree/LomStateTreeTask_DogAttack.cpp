@@ -7,7 +7,11 @@
 void FLomDogBranch::FinishAttack(ALomDogAIController& AI)
 {
 	const auto* Memory = AI.Contacts.Find(AI.Target);
-	if (Memory && Memory->bVisible && AI.Target.IsValid())
+	if (Memory && AI.Target.IsValid() && !Memory->bVisible)
+	{
+		AI.RecordSearch(Memory->LastPoint, true);
+	}
+	else if (Memory && Memory->bConfirmed && AI.Target.IsValid())
 	{
 		// Rebid after an attack. The next assignment is the only place that counts a selection.
 		AI.Target.Reset();
@@ -18,13 +22,18 @@ void FLomDogBranch::FinishAttack(ALomDogAIController& AI)
 
 bool FLomDogBranch::CheckAttackTarget(ALomDogAIController& AI)
 {
-	if (!AI.Target.IsValid() || !AI.Contacts.Contains(AI.Target))
+	const auto* Memory = AI.Contacts.Find(AI.Target);
+	if (!AI.Target.IsValid() || !Memory)
 	{
 		FinishAttack(AI);
 		return false;
 	}
+	// A committed lunge finishes at the last observed point. Losing sight cannot
+	// redirect it to a concealed actor. A physical hold still enforces the boundary.
+	if (Memory->bVisible) AI.SetFocalPoint(Memory->LastPoint);
+	else if (AI.Mode != ELomDogMode::Maul) return true;
 	if (AI.Outdoors(AI.Target.Get())) return true;
-	AI.RecordBoundary(AI.Target->GetNavAgentLocation());
+	AI.RecordBoundary(Memory->LastPoint);
 	return false;
 }
 
@@ -41,7 +50,7 @@ void FLomStateTreeTask_DogWarn::Update(ALomDogAIController& AI, FLomDogBranchDat
 void FLomStateTreeTask_DogPounce::Start(ALomDogAIController& AI, FLomDogBranchData& Data, double Now) const
 {
 	Data.Deadline = Now + AI.LungeSeconds;
-	if (AI.Target.IsValid()) Data.MoveNear(AI.Target->GetNavAgentLocation(), 38.f);
+	if (const auto* Memory = AI.Contacts.Find(AI.Target)) Data.MoveNear(Memory->LastPoint, 38.f);
 }
 
 void FLomStateTreeTask_DogPounce::Update(ALomDogAIController& AI, FLomDogBranchData& Data, double Now) const

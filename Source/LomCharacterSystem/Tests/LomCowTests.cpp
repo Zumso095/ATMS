@@ -21,6 +21,7 @@ bool FLomCowReactionTest::RunTest(const FString& Parameters)
 	Cow.EnteredAt = 1.;
 	TestEqual(TEXT("Full duration after entry"), Cow.Deadline(0., 7.f), 8.);
 	TestFalse(TEXT("Repeat postpones settling"), Cow.CanSettle(8., 5., 7.f, false));
+	TestFalse(TEXT("Delay starts again when a player leaves the zone"), Cow.CanSettle(11., 8., 7.f, false));
 	TestFalse(TEXT("Touch prevents calming"), Cow.CanSettle(12., 5., 7.f, true));
 	TestTrue(TEXT("Calm after separation"), Cow.CanSettle(12.2, 5., 7.f, false));
 	Cow.EnteredAt = 16.;
@@ -41,6 +42,7 @@ bool FLomCowAssetsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("AnimBP receives behavior"), Mesh->GetAnimClass() && Mesh->GetAnimClass()->IsChildOf(ULomActivityAnimInstance::StaticClass()));
 	const auto* AI = Cow->AIControllerClass ? Cast<ALomCowAIController>(Cow->AIControllerClass->GetDefaultObject()) : nullptr;
 	if (!TestNotNull(TEXT("Controller"), AI)) return false;
+	TestTrue(TEXT("Cow has a concern zone"), AI->GetGuardRadius() > 0.f);
 	const auto* Tree = LoadObject<UStateTree>(nullptr, TEXT("/Game/Jelly/AI/Enemies/Cow/StateTree/ST_Cow.ST_Cow"));
 	TestTrue(TEXT("Compiled StateTree"), Tree && Tree->IsReadyToRun());
 	TestTrue(TEXT("Indoor exclusion filter"), AI->GetDefaultNavigationFilterClass() == ULomOutdoorAnimalFilter::StaticClass());

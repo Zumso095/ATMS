@@ -59,10 +59,25 @@ void FLomStateTreeTask_DogInvestigate::Update(ALomDogAIController& AI, FLomDogBr
 void FLomDogBranchData::StartSearch(ALomDogAIController& AI, double Now, bool bTrack)
 {
 	Deadline = Now + AI.SearchSeconds;
-	SearchPoints.Reset();
 	bCheckingCover = false;
-	if (bTrack) SearchPoints = AI.LostTrail;
-	SearchPoints.AddUnique(AI.SearchOrigin);
+	BuildSearchPoints(AI, bTrack);
+	NextSearchPoint(AI, Now);
+}
+
+void FLomDogBranchData::BuildSearchPoints(const ALomDogAIController& AI, bool bTrack)
+{
+	SearchPoints.Reset();
+	SearchPoints.Add(AI.SearchOrigin);
+	if (bTrack)
+	{
+		// The last observation is the first place to inspect. Trail samples are chronological.
+		for (int32 I = AI.LostTrail.Num() - 1; I >= 0; --I)
+		{
+			const FVector& Sample = AI.LostTrail[I];
+			if (FVector::DistSquared2D(Sample, SearchPoints.Last()) > FMath::Square(110.))
+				SearchPoints.AddUnique(Sample);
+		}
+	}
 	auto AddNearby = [&](const FVector& Point)
 	{
 		if (FVector::Dist2D(Point, AI.SearchOrigin) < 850.) SearchPoints.AddUnique(Point);
@@ -71,7 +86,6 @@ void FLomDogBranchData::StartSearch(ALomDogAIController& AI, double Now, bool bT
 		for (const FVector& Local : Zone->HidingPlaces) AddNearby(Zone->ToWorldPoint(Local));
 	for (const auto& Cover : AI.Cover)
 		if (Cover.IsValid()) AddNearby(Cover->GetActorLocation());
-	NextSearchPoint(AI, Now);
 }
 
 void FLomDogBranchData::NextSearchPoint(ALomDogAIController& AI, double Now)

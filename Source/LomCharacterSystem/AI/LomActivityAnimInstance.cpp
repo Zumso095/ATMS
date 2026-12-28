@@ -11,7 +11,7 @@ void ULomActivityAnimInstance::NativeInitializeAnimation()
 	PreviousYaw.Reset();
 	TurnWeight = TurnLeftAlpha = TurnRightAlpha = 0.f;
 	GuardAlpha = EscapeAlpha = AgitatedAlpha = 0.f;
-	BarkAlpha = BiteAlpha = SniffAlpha = 0.f;
+	BarkAlpha = BiteAlpha = MaulAlpha = SniffAlpha = 0.f;
 	BehaviorState = FGameplayTag();
 }
 
@@ -21,7 +21,21 @@ void ULomActivityAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	AActor* Owner = GetOwningActor();
 	// Snapshot on the game thread. The AnimGraph only reads local values.
 	const auto* Character = Cast<ALomAICharacter>(Owner);
-	BehaviorState = Character ? Character->GetBehaviorState() : FGameplayTag();
+	UpdateBehavior(Character ? Character->GetBehaviorState() : FGameplayTag(), DeltaSeconds);
+	const USkeletalMeshComponent* Mesh = GetSkelMeshComponent();
+	const UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
+	// Sample the visible mesh, including network smoothing, without requiring a replicated controller.
+	if (!Owner || !Mesh)
+	{
+		PreviousYaw.Reset();
+	}
+	UpdateLocomotion(Owner ? Owner->GetVelocity().Size2D() : 0.f,
+		Mesh ? Mesh->GetComponentRotation().Yaw : 0.f, Movement ? Movement->RotationRate.Yaw : 0.f, DeltaSeconds);
+}
+
+void ULomActivityAnimInstance::UpdateBehavior(FGameplayTag State, float DeltaSeconds)
+{
+	BehaviorState = State;
 	static const auto Guard = FGameplayTag::RequestGameplayTag(TEXT("Jelly.AI.State.Guard"));
 	static const auto Escape = FGameplayTag::RequestGameplayTag(TEXT("Jelly.AI.State.Escape"));
 	const auto Blend = [this, DeltaSeconds](float Weight, FGameplayTag Tag)
@@ -41,17 +55,16 @@ void ULomActivityAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	static const auto Sniff = FGameplayTag::RequestGameplayTag(TEXT("Jelly.AI.State.Guard.Sniff"));
 	static const auto Track = FGameplayTag::RequestGameplayTag(TEXT("Jelly.AI.State.Chasing.Track"));
 	BarkAlpha = Blend(BarkAlpha, BehaviorState == Warn ? Warn : Bark);
+	const bool bEnteringHoldDirectly = BehaviorState == Maul && BiteAlpha == 0.f;
 	BiteAlpha = Blend(BiteAlpha, BehaviorState == Maul ? Maul : Bite);
+	// Keep the outgoing hold pose on release. Blending back through the lunge would show a second bite.
+	if (bEnteringHoldDirectly)
+		MaulAlpha = 1.f;
+	else if (BehaviorState == Maul || BehaviorState == Bite)
+		MaulAlpha = Blend(MaulAlpha, Maul);
+	else if (BiteAlpha == 0.f)
+		MaulAlpha = 0.f;
 	SniffAlpha = Blend(SniffAlpha, BehaviorState == Track ? Track : Sniff);
-	const USkeletalMeshComponent* Mesh = GetSkelMeshComponent();
-	const UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
-	// Sample the visible mesh, including network smoothing, without requiring a replicated controller.
-	if (!Owner || !Mesh)
-	{
-		PreviousYaw.Reset();
-	}
-	UpdateLocomotion(Owner ? Owner->GetVelocity().Size2D() : 0.f,
-		Mesh ? Mesh->GetComponentRotation().Yaw : 0.f, Movement ? Movement->RotationRate.Yaw : 0.f, DeltaSeconds);
 }
 
 void ULomActivityAnimInstance::UpdateLocomotion(float Speed, float Yaw, float YawRateLimit, float DeltaSeconds)

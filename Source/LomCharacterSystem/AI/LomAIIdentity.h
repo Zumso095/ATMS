@@ -23,6 +23,13 @@ public:
 	UFUNCTION(BlueprintPure, Category="AI|Identity")
 	static bool IsFarmPredator(const AActor* Subject);
 
+	static bool IsHumanNPC(const AActor* Subject);
+
+	/** Source veto used by SensoryFilter before accumulating or dispatching a stimulus. */
+	UFUNCTION(BlueprintPure, Category="AI|Identity")
+	static bool IgnoresHumanNPC(const AActor* Observer, const AActor* Source);
+
+	/** Farm proximity only. Hostility toward players is not hostility toward livestock. */
 	UFUNCTION(BlueprintPure, Category="AI|Identity")
 	static bool IsGuardThreat(const AActor* Subject);
 
