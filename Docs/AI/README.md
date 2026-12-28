@@ -25,6 +25,7 @@
 | [Systems/Items.md](Systems/Items.md) | Физические предметы: B_Pickupable, физика из ItemDefinition, спавнер BP_J_ItemSpawner_New, обводка по качеству и почему предмет не обводится, толкание, стояние на предмете, тележка, спавн по строковому пути и кук (сбитый замок) |
 | [Systems/Spawn.md](Systems/Spawn.md) | Проект рандомизации спавна. Точки и зоны, бюджеты по Price, веса, ловушки, запросы миссий, аудит Blueprint и план проверки |
 | [Systems/SpawnIntegration.md](Systems/SpawnIntegration.md) | Подключение миссий к TaggedSpawn в Blueprint. Запуск, Gameplay Messages, выбор целей, обработка ответов и проверка на пилотной карте |
+| [Systems/SpawnLevelDesign.md](Systems/SpawnLevelDesign.md) | Спавн для левел-дизайнера и агента. Аудит карты, таблицы и Config, зоны и точки, Debug Draw, симуляция и CSV. [Иллюстрированный PDF](Systems/SpawnLevelDesign.pdf) |
 | [Systems/Inventory.md](Systems/Inventory.md) | Инвентарь на GAS: подбор, выбрасывание, tag stacks, делегаты для UI |
 | [Systems/GAS.md](Systems/GAS.md) | Изменение способности или атрибута: ASC, выдача и снятие, ввод, политики выполнения, отмена, эффекты и сетевое предсказание |
 | [Systems/DNA.md](Systems/DNA.md) | Типы DNA, генерация по DA_J_DNAConfig, сканер, новый DNA-пылесос |
