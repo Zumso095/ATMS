@@ -1,0 +1,22 @@
+{
+    "FileVersion": 3,
+    "Version": 1,
+    "VersionName": "1.0.0",
+    "FriendlyName": "Red Core Recorder",
+    "Description": "Local, opt-in cooperative session diagnostics for internal playtests.",
+    "Category": "Diagnostics",
+    "EnabledByDefault": false,
+    "CanContainContent": false,
+    "Modules": [
+        {
+            "Name": "RedCoreRecorder",
+            "Type": "Runtime",
+            "LoadingPhase": "PostEngineInit",
+            "TargetConfigurationAllowList": [ "Debug", "DebugGame", "Development" ]
+        }
+    ],
+    "Plugins": [
+        { "Name": "GameplayAbilities", "Enabled": true },
+        { "Name": "EnhancedInput", "Enabled": true }
+    ]
+}
