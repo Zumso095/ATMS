@@ -32,6 +32,7 @@
 | [Systems/Quests.md](Systems/Quests.md) | Квесты миссии: главные и побочные, MissionComponent, точка сдачи, подсветка целей, MVVM UI |
 | [Systems/Tutorial.md](Systems/Tutorial.md) | Обучение на A_MiniTutorial: шаги, триггеры, сообщения |
 | [Systems/Player.md](Systems/Player.md) | Скины игроков, имя, HUD-полосы, укрытие BP_Shelter |
+| [Systems/AlienClothing.md](Systems/AlienClothing.md) | Кастомизация пришельца, каталог одежды и головных уборов, подключение к CH_Allien и проверка в сети |
 | [Systems/Animation.md](Systems/Animation.md) | AnimBP пришельца, слои анимаций гаджетов, присед через CrouchLocomotion |
 | [Systems/AlienFacialLab.md](Systems/AlienFacialLab.md) | Мимика пришельца в FacialLab, пути к ассетам, контролы лица, проверка и подключение к игре |
 | [Systems/Thermal.md](Systems/Thermal.md) | Гаджет-тепловизор: подсветка целей через Custom Depth, пост-процесс M_PP_Thermal, уровни и радиус, конфликт с обводкой |
